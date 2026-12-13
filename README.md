@@ -1,22 +1,23 @@
 # MAK_Party_Games
 
-Board, card and party games to play with friends in the same room, with no moderator needed. One link opens every game.
+Party, card and board games for friends. One link, every game.
 
 ## Games
 
 | Game | Status |
 |---|---|
-| Werewolf: hidden roles, 33 roles, no moderator | Planned |
+| Werewolf (33 roles) | Planned |
 
 ## How it plays
 
-- **Own phone:** the host makes a room and everyone joins by link or code with just a name. Night actions happen at the same time on every phone.
-- **Pass one phone:** one device goes around the circle. No internet needed.
-- No accounts. A room disappears when its game ends.
+- **Own phone:** join a room by link or code.
+- **Pass one phone:** one device goes around, no internet needed.
+- No account creation needed.
 
 ## Stack
 
-React, Vite and TypeScript for the app, and Cloudflare PartyServer (Durable Objects) for the realtime rooms.
+- React + Vite + TypeScript: app
+- Cloudflare PartyServer (Durable Objects): realtime rooms
 
 ## License
 
