@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "mak-kit": {
+      "source": {
+        "source": "github",
+        "repo": "GoonerMAK/mak-kit"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "mak-kit@mak-kit": true
+  }
+}
