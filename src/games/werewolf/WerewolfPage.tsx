@@ -9,7 +9,7 @@ import type { ActionError, GameAction, GameSetup, GameState } from './engine/typ
 import { GameOverScreen } from './GameOverScreen'
 import { HunterScreen } from './HunterScreen'
 import { MorningScreen } from './MorningScreen'
-import { NightTurnScreen } from './NightTurnScreen'
+import { EndTurnButton, NightTurnScreen } from './NightTurnScreen'
 import { PassGate } from './PassGate'
 import { PrinceScreen } from './PrinceScreen'
 import { SetupScreen } from './SetupScreen'
@@ -127,14 +127,9 @@ export function WerewolfPage() {
         const turn = currentTurn(game)
         if (!turn) return null
         return (
-          <NightTurnScreen
-            key={key}
-            state={game}
-            turn={turn}
-            now={now}
-            onAct={(input) => dispatch({ type: 'act', input })}
-            onEnd={() => dispatch({ type: 'endTurn', now: Date.now() })}
-          />
+          <NightTurnScreen key={key} players={game.players} turn={turn} onAct={(input) => dispatch({ type: 'act', input })}>
+            <EndTurnButton turn={turn} now={now} onEnd={() => dispatch({ type: 'endTurn', now: Date.now() })} />
+          </NightTurnScreen>
         )
       }
       case 'morning':

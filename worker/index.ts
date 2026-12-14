@@ -30,14 +30,18 @@ export class RoomServer extends Server<Env> {
   static options = { hibernate: true }
 
   room: Room | null = null
+  expiresAt: number | null = null
 
   async onStart() {
     const stored = await this.ctx.storage.get<Room>('room')
     this.room = stored ? { ...stored, draft: stored.draft ?? ROOM_GAMES[stored.game]?.initialDraft() ?? null, match: stored.match ?? null } : null
+    this.expiresAt = (await this.ctx.storage.get<number>('expiresAt')) ?? null
   }
 
   async onConnect() {
-    await this.ctx.storage.deleteAlarm()
+    this.expiresAt = null
+    await this.ctx.storage.delete('expiresAt')
+    await this.schedule()
   }
 
   async onMessage(connection: Connection<ConnectionSeat>, raw: WSMessage) {
@@ -51,6 +55,7 @@ export class RoomServer extends Server<Env> {
     if (!result.ok) return sendError(connection, result.error)
     if (message.type === 'remove') this.dropMember(message.memberId)
     await this.save(result.room)
+    await this.schedule()
   }
 
   async onClose(connection: Connection) {
@@ -62,9 +67,25 @@ export class RoomServer extends Server<Env> {
   }
 
   async onAlarm() {
-    if ([...this.getConnections()].length > 0) return
-    this.room = null
-    await this.ctx.storage.deleteAll()
+    const now = Date.now()
+    if (this.expiresAt !== null && now >= this.expiresAt && [...this.getConnections()].length === 0) {
+      this.room = null
+      this.expiresAt = null
+      await this.ctx.storage.deleteAll()
+      return
+    }
+    const room = this.room
+    if (room && room.phase === 'playing') await this.save({ ...room, match: ROOM_GAMES[room.game].tick(room.match, now) })
+    await this.schedule()
+  }
+
+  private async schedule() {
+    const room = this.room
+    const now = Date.now()
+    const wake = room && room.phase === 'playing' ? ROOM_GAMES[room.game].wake(room.match, now) : null
+    const times = [wake, this.expiresAt].filter((time): time is number => time !== null)
+    if (times.length === 0) return this.ctx.storage.deleteAlarm()
+    await this.ctx.storage.setAlarm(Math.min(...times))
   }
 
   private command(room: Room, actorId: MemberId, message: RoomCommand): RoomResult {
@@ -85,7 +106,7 @@ export class RoomServer extends Server<Env> {
       }
       case 'act': {
         if (room.phase !== 'playing') return { ok: false, error: 'notPlaying' }
-        const result = game.act(room.match, actorId, message.action)
+        const result = game.act(room.match, actorId, message.action, Date.now())
         return result.ok ? { ok: true, room: { ...room, match: result.state } } : { ok: false, error: 'badAction' }
       }
       case 'end':
@@ -96,7 +117,9 @@ export class RoomServer extends Server<Env> {
   private async leave(connection: Connection) {
     const remaining = [...this.getConnections()].filter((other) => other.id !== connection.id)
     if (remaining.length === 0) {
-      await this.ctx.storage.setAlarm(Date.now() + EMPTY_ROOM_LIFETIME_MS)
+      this.expiresAt = Date.now() + EMPTY_ROOM_LIFETIME_MS
+      await this.ctx.storage.put('expiresAt', this.expiresAt)
+      await this.schedule()
       return
     }
     this.broadcastRoom(connection.id)
@@ -107,6 +130,7 @@ export class RoomServer extends Server<Env> {
     if (!result.ok) return sendError(connection, result.error)
     connection.setState({ memberId: result.memberId })
     await this.save(result.room)
+    await this.schedule()
   }
 
   private admit(hello: Hello): JoinResult {
@@ -152,9 +176,10 @@ export class RoomServer extends Server<Env> {
     const room = this.room
     const game = ROOM_GAMES[room.game]
     const publicRoom = toPublic(room, this.onlineIds(closingId))
+    const now = Date.now()
     for (const connection of this.seated(closingId)) {
       const you = connection.state!.memberId
-      send(connection, { type: 'room', room: publicRoom, you, match: room.match === null ? null : game.view(room.match, you) })
+      send(connection, { type: 'room', room: publicRoom, you, match: room.match === null ? null : game.view(room.match, you, now) })
     }
   }
 }

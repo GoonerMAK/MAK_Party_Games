@@ -59,3 +59,12 @@ Werewolf rules vary between editions. These are the choices made here:
 - Games run on the room server, not the host's phone, so no phone can learn another player's role, even from the data it receives, and the game survives the host leaving.
 - Each game plugs into the room as its own module, so the room never needs to know a game's rules.
 - Seats are fixed once a game starts, because roles are tied to seats.
+
+### Werewolf night in a room
+
+- Everyone acts at once and the night waits for the slowest tap, so finishing early gives nothing away.
+- The room collects the night's choices, then plays them through the same engine as pass-the-phone mode, so every role keeps one set of rules.
+- A night timer skips anyone still acting, so one idle or offline phone can't stall the game.
+- Wolves lock by agreeing, not with a button, because someone always forgets to press it.
+- The Witch gets extra time after the wolves, and the clock includes it whenever a Witch is in the deck, so the clock never shows when the wolves finished.
+- Secret chats (wolves, lovers) are night only: at night every phone is busy, by day typing at the table would expose a team.

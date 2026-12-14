@@ -1,79 +1,28 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { ROLES } from './engine/roles'
-import type { GameState, Player, PlayerId, TurnInfo, TurnInput, TurnResult, TurnView, WolfNote, WolfNotePreset } from './engine/types'
+import type { PlayerId, TurnInput, TurnView, WolfNote, WolfNotePreset } from './engine/types'
+import { describeInfo, describeResult, NOTE_PRESETS } from './nightText'
+import type { Roster } from './nightText'
 import { formatClock } from './useNow'
 import styles from './Werewolf.module.css'
 
 type NightTurnScreenProps = {
-  state: GameState
+  players: Roster
   turn: TurnView
-  now: number
   onAct: (input: TurnInput) => void
-  onEnd: () => void
+  children?: ReactNode
 }
 
-const NOTE_PRESETS: { id: WolfNotePreset; label: string }[] = [
-  { id: 'kill', label: 'Kill' },
-  { id: 'notThem', label: 'Not them' },
-  { id: 'iAmSuspected', label: "I'm suspected" },
-  { id: 'seerMightBe', label: 'Seer might be' },
-  { id: 'followMyPick', label: 'Follow my pick' },
-]
+type EndTurnButtonProps = {
+  turn: TurnView
+  now: number
+  onEnd: () => void
+}
 
 const TARGET_COUNT: Partial<Record<TurnInput['kind'], number>> = { cupid: 2, hoodlum: 2 }
 const SELF_ALLOWED: TurnInput['kind'][] = ['bodyguard', 'priest', 'cupid']
 const SKIPPABLE: TurnInput['kind'][] = ['pi', 'priest']
-
-function nameOf(state: GameState, id: PlayerId): string {
-  return state.players[id]?.name ?? '?'
-}
-
-function describeNote(state: GameState, note: WolfNote): string {
-  if (note.kind === 'text') return note.text
-  const label = NOTE_PRESETS.find((p) => p.id === note.preset)?.label ?? note.preset
-  return note.targetId === undefined ? label : `${label}: ${nameOf(state, note.targetId)}`
-}
-
-function describeInfo(state: GameState, info: TurnInfo): string {
-  const names = (ids: PlayerId[]) => (ids.length ? ids.map((id) => nameOf(state, id)).join(', ') : 'nobody')
-  switch (info.kind) {
-    case 'pack':
-      return `Wolf pack: ${names(info.playerIds)}`
-    case 'masons':
-      return `Other Masons: ${names(info.playerIds)}`
-    case 'lover':
-      return `You are in love with ${nameOf(state, info.playerId)}`
-    case 'wolfTaps':
-      return info.taps.length
-        ? `Pack taps: ${info.taps.map((t) => `${nameOf(state, t.playerId)} → ${names(t.targetIds)}`).join('; ')}`
-        : 'No wolf has tapped yet'
-    case 'wolfNotes':
-      return info.notes.length ? `Notes: ${info.notes.map((n) => `${nameOf(state, n.playerId)}: ${describeNote(state, n.note)}`).join('; ')}` : 'No notes yet'
-    case 'wolfKillCount':
-      return `Pick ${info.count} victim${info.count > 1 ? 's' : ''}`
-    case 'wolvesCannotHunt':
-      return 'You ate the Diseased: no hunting tonight'
-    case 'witchVictims':
-      return `Wolves' victims: ${names(info.playerIds)}`
-    case 'becameRole':
-      return `You are now the ${ROLES[info.role].name}`
-    case 'inCult':
-      return 'You have been added to the cult'
-  }
-}
-
-function describeResult(state: GameState, result: TurnResult): string {
-  switch (result.kind) {
-    case 'isWolf':
-      return `${nameOf(state, result.targetId)} ${result.isWolf ? 'IS' : 'is NOT'} a werewolf`
-    case 'isSpecial':
-      return `${nameOf(state, result.targetId)} ${result.isSpecial ? 'HAS' : 'does NOT have'} a special role`
-    case 'isSeer':
-      return `${nameOf(state, result.targetId)} ${result.isSeer ? 'IS' : 'is NOT'} the Seer`
-    case 'none':
-      return 'Done'
-  }
-}
 
 function packIds(turn: TurnView): PlayerId[] {
   const pack = turn.info.find((i) => i.kind === 'pack')
@@ -85,14 +34,14 @@ function killCount(turn: TurnView): number {
   return info && info.kind === 'wolfKillCount' ? info.count : 1
 }
 
-function targetsFor(state: GameState, turn: TurnView, kind: TurnInput['kind']): Player[] {
-  const alive = state.players.filter((p) => p.alive)
+function targetsFor(players: Roster, turn: TurnView, kind: TurnInput['kind']): Roster {
+  const alive = players.filter((p) => p.alive)
   if (kind === 'wolfKill') return alive.filter((p) => !packIds(turn).includes(p.id))
   if (SELF_ALLOWED.includes(kind)) return alive
   return alive.filter((p) => p.id !== turn.playerId)
 }
 
-export function NightTurnScreen({ state, turn, now, onAct, onEnd }: NightTurnScreenProps) {
+export function NightTurnScreen({ players, turn, onAct, children }: NightTurnScreenProps) {
   const kind = turn.allowed[0]
   const [selected, setSelected] = useState<PlayerId[]>([])
   const [letter, setLetter] = useState('')
@@ -104,7 +53,6 @@ export function NightTurnScreen({ state, turn, now, onAct, onEnd }: NightTurnScr
   const needsLetter = kind === 'ghost' || kind === 'deadCover'
   const maxTargets = kind === 'wolfKill' ? killCount(turn) : (TARGET_COUNT[kind] ?? 1)
   const showTargets = !needsLetter && kind !== 'troublemaker' && (kind !== 'witch' || poison)
-  const canEnd = turn.acted && turn.canEndAt !== null && now >= turn.canEndAt
 
   function toggle(id: PlayerId) {
     setSelected((current) => {
@@ -163,7 +111,7 @@ export function NightTurnScreen({ state, turn, now, onAct, onEnd }: NightTurnScr
       {turn.info.length > 0 && (
         <ul className={styles.info} data-testid="turn-info">
           {turn.info.map((info, i) => (
-            <li key={i}>{describeInfo(state, info)}</li>
+            <li key={i}>{describeInfo(players, info)}</li>
           ))}
         </ul>
       )}
@@ -193,7 +141,7 @@ export function NightTurnScreen({ state, turn, now, onAct, onEnd }: NightTurnScr
           )}
           {showTargets && (
             <div className={styles.targets}>
-              {targetsFor(state, turn, kind).map((player) => (
+              {targetsFor(players, turn, kind).map((player) => (
                 <button
                   key={player.id}
                   type="button"
@@ -254,14 +202,21 @@ export function NightTurnScreen({ state, turn, now, onAct, onEnd }: NightTurnScr
 
       {turn.acted && turn.result && (
         <p className={styles.result} data-testid="turn-result">
-          {describeResult(state, turn.result)}
+          {describeResult(players, turn.result)}
         </p>
       )}
 
-      <button type="button" className={styles.primary} data-testid="end-turn" disabled={!canEnd} onClick={onEnd}>
-        {turn.acted && turn.canEndAt !== null && now < turn.canEndAt ? `Wait ${formatClock(turn.canEndAt - now)}` : 'End turn, pass the phone'}
-      </button>
+      {children}
     </section>
+  )
+}
+
+export function EndTurnButton({ turn, now, onEnd }: EndTurnButtonProps) {
+  const canEnd = turn.acted && turn.canEndAt !== null && now >= turn.canEndAt
+  return (
+    <button type="button" className={styles.primary} data-testid="end-turn" disabled={!canEnd} onClick={onEnd}>
+      {turn.acted && turn.canEndAt !== null && now < turn.canEndAt ? `Wait ${formatClock(turn.canEndAt - now)}` : 'End turn, pass the phone'}
+    </button>
   )
 }
 

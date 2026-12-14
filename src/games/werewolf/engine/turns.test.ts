@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { currentTurn } from './engine'
+import { currentTurn, previewAct, turnFor } from './engine'
 import { Game, kill, makeSetup } from './test/helpers'
 import type { RoleId } from './types'
 
@@ -148,5 +148,36 @@ describe('night turns', () => {
       playerId: 1,
       input: { kind: 'wolfKill', targetIds: [4] },
     })
+  })
+})
+
+describe('turns for every phone at once', () => {
+  it('shows any player their turn, not just the current seat', () => {
+    const game = Game.cards(DECK)
+    expect(turnFor(game.state, 2, 1)).toMatchObject({ playerId: 2, role: 'seer', allowed: ['seer'], lap: 1 })
+    expect(turnFor(game.state, 1, 1)?.allowed).toEqual(['wolfKill'])
+  })
+
+  it('has no turn outside the night', () => {
+    const game = new Game(makeSetup(DECK, { dealMode: 'cards' }))
+    expect(turnFor(game.state, 0, 1)).toBeNull()
+  })
+
+  it('previews a result without changing the game', () => {
+    const game = Game.cards(DECK)
+    const before = JSON.stringify(game.state)
+    expect(previewAct(game.state, 2, { kind: 'seer', targetId: 1 }, 1)).toEqual({ ok: true, result: { kind: 'isWolf', targetId: 1, isWolf: true } })
+    expect(previewAct(game.state, 2, { kind: 'seer', targetId: 2 }, 1)).toEqual({ ok: false, error: 'invalidTarget' })
+    expect(previewAct(game.state, 0, { kind: 'seer', targetId: 1 }, 1)).toEqual({ ok: false, error: 'notAllowed' })
+    expect(JSON.stringify(game.state)).toBe(before)
+  })
+
+  it('passes a started turn without acting', () => {
+    const game = Game.cards(DECK)
+    expect(game.try({ type: 'pass' })).toEqual({ ok: false, error: 'notYourTurn' })
+    game.do({ type: 'startTurn', now: 0 })
+    game.do({ type: 'pass' })
+    expect(game.view()).toMatchObject({ acted: true, result: { kind: 'none' } })
+    expect(game.try({ type: 'pass' })).toEqual({ ok: false, error: 'alreadyActed' })
   })
 })

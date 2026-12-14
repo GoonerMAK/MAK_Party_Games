@@ -4,7 +4,7 @@ import { validateSetup } from '../engine/engine'
 import { describeError } from '../describeError'
 import { SetupFields } from '../SetupFields'
 import styles from '../Werewolf.module.css'
-import { gameSetup, initialDraft, MIN_NIGHT_SECONDS, parseDraft } from './werewolfRoom'
+import { gameSetup, initialDraft, MIN_NIGHT_SECONDS, NIGHT_TIMER_SECONDS, parseDraft } from './werewolfRoom'
 import type { Voting, WerewolfDraft } from './werewolfRoom'
 
 export function WerewolfRoomSetup({ room, you, controls }: RoomScreenProps) {
@@ -67,6 +67,18 @@ export function WerewolfRoomSetup({ room, you, controls }: RoomScreenProps) {
           value={draft.minNightSeconds}
           onChange={(event) => change({ minNightSeconds: Number(event.target.value) })}
           data-testid="setting-min-night"
+        />
+      </label>
+      <label className={styles.setting}>
+        Night timer (s)
+        <input
+          type="number"
+          min={Math.max(NIGHT_TIMER_SECONDS.min, draft.minNightSeconds)}
+          max={NIGHT_TIMER_SECONDS.max}
+          disabled={!isHost}
+          value={draft.nightTimerSeconds}
+          onChange={(event) => change({ nightTimerSeconds: Number(event.target.value) })}
+          data-testid="setting-night-timer"
         />
       </label>
 

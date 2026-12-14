@@ -9,6 +9,8 @@ export type RoomGame<Draft, State> = {
   parseDraft: (value: unknown) => Draft | null
   canStart: (draft: Draft, seats: Seat[]) => boolean
   start: (draft: Draft, seats: Seat[], seed: number) => State
-  act: (state: State, memberId: MemberId, action: unknown) => ActResult<State>
-  view: (state: State, memberId: MemberId) => unknown
+  act: (state: State, memberId: MemberId, action: unknown, now: number) => ActResult<State>
+  view: (state: State, memberId: MemberId, now: number) => unknown
+  tick: (state: State, now: number) => State
+  wake: (state: State, now: number) => number | null
 }

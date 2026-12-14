@@ -62,22 +62,15 @@ test('the host sets up live for everyone, and each phone gets only its own role'
   expect(shown.sort()).toEqual(['Seer', 'Villager', 'Villager', 'Villager', 'Villager', 'Werewolf'])
 
   for (const [index, phone] of phones.entries()) {
-    await expect(phone.getByTestId('deal-done')).toBeVisible()
+    await expect(phone.getByTestId('night-clock')).toBeVisible()
     const received = [...rolesIn(frames[index])].map((role) => ROLE_NAMES[role])
-    expect(received).toEqual([await peek(phone)])
+    expect(received).toEqual([(await phone.getByTestId('turn-role').textContent())!.trim()])
   }
 
   await host.getByTestId('end-game').tap()
   for (const phone of phones) await expect(phone.getByTestId('lobby')).toBeVisible()
   await expect(guest.getByTestId('role-count-villager')).toHaveText('4')
 })
-
-async function peek(phone: Page): Promise<string> {
-  await phone.getByTestId('peek-role').tap()
-  const name = (await phone.getByTestId('my-role-name').textContent())!.trim()
-  await phone.getByTestId('peek-role').tap()
-  return name
-}
 
 test('real cards: a mismatch makes everyone pick again without naming anyone', async ({ page: host, browser }) => {
   const { phones } = await fillRoom(host, browser)
@@ -95,8 +88,7 @@ test('real cards: a mismatch makes everyone pick again without naming anyone', a
   const cards = ['werewolf', 'villager', 'seer', 'villager', 'villager', 'villager']
   for (const [index, phone] of phones.entries()) await phone.getByTestId(`deal-card-option-${cards[index]}`).tap()
   for (const [index, phone] of phones.entries()) {
-    await expect(phone.getByTestId('deal-done')).toBeVisible()
-    expect(await peek(phone)).toBe(ROLE_NAMES[cards[index]])
+    await expect(phone.getByTestId('turn-role')).toHaveText(ROLE_NAMES[cards[index]])
   }
 })
 
@@ -108,4 +100,41 @@ test('start waits for a player whose phone is offline', async ({ page: host, bro
   await phones[5].close()
   await expect(host.getByTestId('setup-offline')).toHaveText('Waiting for Fay to reconnect.')
   await expect(host.getByTestId('start-game')).toBeDisabled()
+})
+
+test('the night runs on every phone at once and only the right phones learn anything', async ({ page: host, browser }) => {
+  const { phones, frames } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await host.getByTestId('deal-mode-cards').tap()
+  await host.getByTestId('setting-min-night').fill('5')
+  await expect(phones[1].getByTestId('setting-min-night')).toHaveValue('5')
+  await host.getByTestId('start-game').tap()
+
+  const cards = ['werewolf', 'villager', 'seer', 'villager', 'villager', 'villager']
+  for (const [index, phone] of phones.entries()) await phone.getByTestId(`deal-card-option-${cards[index]}`).tap()
+  for (const phone of phones) await expect(phone.getByTestId('night-clock')).toContainText('Night 1')
+  const nightStart = frames.map((received) => received.length)
+
+  const [wolf, , seer] = phones
+  await wolf.getByTestId('target-3').tap()
+  await wolf.getByTestId('confirm-action').tap()
+  await expect(wolf.getByTestId('wolf-lock')).toBeVisible()
+  await expect(wolf.getByTestId('night-waiting')).toBeVisible({ timeout: 10_000 })
+
+  await seer.getByTestId('target-0').tap()
+  await seer.getByTestId('confirm-action').tap()
+  await expect(seer.getByTestId('turn-result')).toHaveText('Ann IS a werewolf')
+
+  for (const phone of [phones[1], phones[3], phones[4], phones[5]]) {
+    await phone.getByTestId('target-0').tap()
+    await phone.getByTestId('confirm-action').tap()
+    await expect(phone.getByTestId('night-waiting')).toHaveText('Waiting for the night to end.')
+  }
+
+  for (const phone of phones) await expect(phone.getByTestId('night-over')).toBeVisible({ timeout: 15_000 })
+  for (const [index, received] of frames.entries()) {
+    const night = received.slice(nightStart[index]).join('')
+    expect(night.includes('isWolf')).toBe(index === 2)
+    expect(night.includes('wolfTaps')).toBe(index === 0)
+  }
 })
