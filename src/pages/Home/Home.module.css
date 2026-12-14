@@ -1,0 +1,46 @@
+.page {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.title {
+  margin: 0 0 1.25rem;
+  font-size: 1.75rem;
+}
+
+.list {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: block;
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card:active {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.name {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+}
+
+.players {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  opacity: 0.7;
+}
+
+.blurb {
+  margin: 0;
+}
