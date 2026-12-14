@@ -1,0 +1,49 @@
+# Design notes
+
+Why the code is the way it is. The code and tests say what it does;
+
+## Home
+
+- Home is a game picker. Adding a game means adding one registry entry; the Home page itself never changes.
+- Phone first: cards stack in one column on a 412px-wide screen, with no horizontal scroll.
+
+## Werewolf (pass and play)
+
+One phone goes around the table. The app is the moderator, so nobody has to sit out to run the game.
+
+### Pure engine
+
+The rules engine has no clock, no `Math.random` and no DOM. Time is passed in with each action and randomness comes from a seed. The same seed and the same actions always replay the same game, which is what makes full-game tests possible.
+
+### The phone must not leak
+
+Anyone watching the phone being passed should learn nothing about who holds which role.
+
+- Every player takes a turn each night, in seat order. Players with no power still tap another player as cover, so every turn looks the same.
+- Every turn has a minimum length, so a quick turn doesn't give away a role with nothing to do.
+- If a Witch was dealt, a second lap runs every night, even after the Witch dies. Otherwise the missing lap would give away that the Witch is dead.
+- If a Ghost was dealt and roles stay hidden on death, dead players keep taking turns, so the Ghost's turn doesn't stand out.
+- Each private turn starts with a "pass to {name}" gate, so the previous player's screen is never shown to the next one.
+
+### House rules
+
+Werewolf rules vary between editions. These are the choices made here:
+
+- The Seer sees Lycan as a wolf, and sees Minion and Sorceress as not wolves.
+- The Aura Seer sees every role except Villager and Werewolf as special.
+- The P.I. checks the target plus both living neighbours, wrapping around the table.
+- The Witch sees every wolf victim before any protection, and one heal saves all of them.
+- Bodyguard protection is applied before the Priest's blessing, and the blessing only gets used up when it actually saves someone.
+- A Hunter is always revealed on death, even when roles are hidden.
+- The Old Man dies after (starting pack size + 1) nights.
+- Voting out the Prince still uses up an elimination.
+- The Doppelgänger joins the team of the role it copies. If it never copies a role, it can't win.
+- The Lone Wolf only wins as the last wolf standing.
+- The Hoodlum is a side winner only: alive, with both picks dead, when a team wins.
+- The win check runs in this order, and the first match ends the game: Tanner voted out, Lovers, Cult, Village, Wolves.
+
+### Left to the players on purpose
+
+- The day timer is only a display. The engine never ends the day by itself, so the table decides when talking stops.
+- The Mayor's double vote, the Village Idiot always voting to eliminate and the Pacifist always voting to spare are shown as reminders only. Votes happen out loud, so the app can't check them.
+- A silenced or sent-away player can still be voted out. The app shows a reminder and leaves the rest to the table.
