@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { parseClientMessage, ROOM_CAPACITY } from './protocol'
-import { cleanName, createRoom, finishGame, join, remove, reorder, startGame, toPublic } from './room'
+import { beginGame, cleanName, createRoom, endGame, join, remove, reorder, setDraft, toPublic } from './room'
 import type { Room } from './room'
 
 const KEY = (n: number) => `key-${String(n).padStart(16, '0')}`
+const DRAFT = { deck: [] }
+
+function startGame(room: Room): Room {
+  const result = beginGame(room, room.hostId, new Set(room.players.map((p) => p.id)), { started: true })
+  if (!result.ok) throw new Error(result.error)
+  return result.room
+}
 
 function hostRoom(): Room {
-  const result = createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: 'Host' })
+  const result = createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: 'Host' }, DRAFT)
   if (!result.ok) throw new Error(result.error)
   return result.room
 }
@@ -40,8 +47,8 @@ describe('createRoom', () => {
   })
 
   it('needs a valid name', () => {
-    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0) })).toEqual({ ok: false, error: 'needName' })
-    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: ' ' })).toEqual({ ok: false, error: 'badName' })
+    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0) }, DRAFT)).toEqual({ ok: false, error: 'needName' })
+    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: ' ' }, DRAFT)).toEqual({ ok: false, error: 'badName' })
   })
 })
 
@@ -93,15 +100,63 @@ describe('join', () => {
   })
 })
 
-describe('finishGame', () => {
-  it('returns to the lobby and seats watchers after the players', () => {
-    const started = startGame(withPlayers(hostRoom(), ['Ann']))
-    const result = join(started, { id: 'w', key: KEY(9), name: 'Late' })
+describe('setDraft', () => {
+  it('lets only the host change the setup, and only in the lobby', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    const changed = setDraft(room, 'h', { deck: ['seer'] })
+    expect(changed).toMatchObject({ ok: true, room: { draft: { deck: ['seer'] } } })
+    expect(setDraft(room, 'p1', { deck: [] })).toEqual({ ok: false, error: 'notHost' })
+    expect(setDraft(startGame(room), 'h', { deck: [] })).toEqual({ ok: false, error: 'notInLobby' })
+  })
+})
+
+describe('beginGame', () => {
+  it('starts the match when the host asks and every player is online', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    const result = beginGame(room, 'h', new Set(['h', 'p1']), { round: 1 })
+    expect(result).toMatchObject({ ok: true, room: { phase: 'playing', match: { round: 1 } } })
+  })
+
+  it('refuses non-hosts, offline players and a second start', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    expect(beginGame(room, 'p1', new Set(['h', 'p1']), {})).toEqual({ ok: false, error: 'notHost' })
+    expect(beginGame(room, 'h', new Set(['h']), {})).toEqual({ ok: false, error: 'playersOffline' })
+    expect(beginGame(startGame(room), 'h', new Set(['h', 'p1']), {})).toEqual({ ok: false, error: 'notInLobby' })
+  })
+
+  it('needs former watchers online too once they have seats', () => {
+    const watched = join(startGame(withPlayers(hostRoom(), ['Ann'])), { id: 'w', key: KEY(9), name: 'Late' })
+    if (!watched.ok) throw new Error(watched.error)
+    const ended = endGame(watched.room, 'h')
+    if (!ended.ok) throw new Error(ended.error)
+    expect(beginGame(ended.room, 'h', new Set(['h', 'p1']), {})).toEqual({ ok: false, error: 'playersOffline' })
+  })
+})
+
+describe('endGame', () => {
+  it('returns to the lobby, clears the match and seats watchers after the players', () => {
+    const result = join(startGame(withPlayers(hostRoom(), ['Ann'])), { id: 'w', key: KEY(9), name: 'Late' })
     if (!result.ok) throw new Error(result.error)
-    const room = finishGame(result.room)
-    expect(room.phase).toBe('lobby')
-    expect(room.players.map((p) => p.name)).toEqual(['Host', 'Ann', 'Late'])
-    expect(room.watchers).toEqual([])
+    const ended = endGame(result.room, 'h')
+    if (!ended.ok) throw new Error(ended.error)
+    expect(ended.room).toMatchObject({ phase: 'lobby', match: null, watchers: [] })
+    expect(ended.room.players.map((p) => p.name)).toEqual(['Host', 'Ann', 'Late'])
+  })
+
+  it('refuses non-hosts and a room that is not playing', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    expect(endGame(startGame(room), 'p1')).toEqual({ ok: false, error: 'notHost' })
+    expect(endGame(room, 'h')).toEqual({ ok: false, error: 'notPlaying' })
+  })
+})
+
+describe('during a game', () => {
+  it('keeps seats fixed but still lets the host remove a watcher', () => {
+    const watched = join(startGame(withPlayers(hostRoom(), ['Ann'])), { id: 'w', key: KEY(9), name: 'Late' })
+    if (!watched.ok) throw new Error(watched.error)
+    expect(reorder(watched.room, 'h', ['p1', 'h'])).toEqual({ ok: false, error: 'notInLobby' })
+    expect(remove(watched.room, 'h', 'p1')).toEqual({ ok: false, error: 'notInLobby' })
+    expect(remove(watched.room, 'h', 'w')).toMatchObject({ ok: true })
   })
 })
 

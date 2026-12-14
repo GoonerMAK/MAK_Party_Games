@@ -8,7 +8,7 @@ export type RoomIntent = { create?: boolean; name?: string }
 export type RoomView =
   | { status: 'connecting' }
   | { status: 'needName'; error?: RoomError; removed?: boolean }
-  | { status: 'joined'; room: PublicRoom; you: MemberId; error?: RoomError }
+  | { status: 'joined'; room: PublicRoom; you: MemberId; match: unknown; error?: RoomError }
   | { status: 'failed'; error: RoomError }
 
 const NAME_ERRORS: RoomError[] = ['needName', 'badName', 'nameTaken', 'roomFull']
@@ -53,7 +53,7 @@ export function useRoom(code: string, game: string, intent: RoomIntent, onCodeTa
       const message = JSON.parse(String(event.data)) as ServerMessage
       if (message.type === 'room') {
         pending.current = {}
-        setView({ status: 'joined', room: message.room, you: message.you })
+        setView({ status: 'joined', room: message.room, you: message.you, match: message.match })
         return
       }
       if (message.type === 'removed') {
@@ -95,6 +95,10 @@ export function useRoom(code: string, game: string, intent: RoomIntent, onCodeTa
 
   const reorder = useCallback((order: MemberId[]) => send({ type: 'reorder', order }), [send])
   const remove = useCallback((memberId: MemberId) => send({ type: 'remove', memberId }), [send])
+  const setup = useCallback((draft: unknown) => send({ type: 'setup', draft }), [send])
+  const start = useCallback(() => send({ type: 'start' }), [send])
+  const act = useCallback((action: unknown) => send({ type: 'act', action }), [send])
+  const end = useCallback(() => send({ type: 'end' }), [send])
 
-  return { view, joinAs, reorder, remove }
+  return { view, joinAs, reorder, remove, controls: { setup, start, act, end } }
 }

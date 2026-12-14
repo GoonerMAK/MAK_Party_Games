@@ -56,3 +56,6 @@ Werewolf rules vary between editions. These are the choices made here:
 - Late arrivals watch, then play the next game. Rooms outlive a game so the group keeps one code.
 - Seat dragging is hand-written instead of using a library, to keep phones fast and the bundle small.
 - The Cloudflare Vite plugin stays on 1.x, because 2.x drops `wrangler.jsonc`. Moving to 2.x is its own change.
+- Games run on the room server, not the host's phone, so no phone can learn another player's role, even from the data it receives, and the game survives the host leaving.
+- Each game plugs into the room as its own module, so the room never needs to know a game's rules.
+- Seats are fixed once a game starts, because roles are tied to seats.

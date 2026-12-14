@@ -1,31 +1,6 @@
-import { devices, expect, test } from '@playwright/test'
-import type { Browser, Page } from '@playwright/test'
-
-const BASE_URL = 'http://localhost:4173'
-
-async function newPhone(browser: Browser): Promise<Page> {
-  const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: BASE_URL })
-  return context.newPage()
-}
-
-async function createRoom(page: Page, name: string): Promise<string> {
-  await page.goto('/werewolf')
-  await page.getByTestId('play-own-phones').tap()
-  await page.getByTestId('create-room-name').fill(name)
-  await page.getByTestId('create-room-submit').tap()
-  await expect(page.getByTestId('lobby')).toBeVisible()
-  return (await page.getByTestId('room-code').textContent())!.trim()
-}
-
-async function joinWithName(page: Page, name: string) {
-  await page.getByTestId('join-room-name').fill(name)
-  await page.getByTestId('join-room-submit').tap()
-  await expect(page.getByTestId('lobby')).toBeVisible()
-}
-
-async function seatNames(page: Page): Promise<string[]> {
-  return page.getByTestId('lobby-players').locator('li').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-name') ?? ''))
-}
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { BASE_URL, createRoom, joinWithName, newPhone, seatNames } from './phones.ts'
 
 async function touchDrag(page: Page, start: { x: number; y: number }, endY: number) {
   const cdp = await page.context().newCDPSession(page)
