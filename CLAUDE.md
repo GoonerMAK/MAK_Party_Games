@@ -10,8 +10,10 @@
 | Werewolf rules engine (pure TS) | `src/games/werewolf/engine/` |
 | Design notes (why, house rules) | `docs/design.md` |
 | E2E tests (Playwright, Pixel 7) | `e2e/` |
+| CI: tests on PRs, deploy on merge to main | `.github/workflows/ci.yml` |
+| Cloudflare Worker config (static assets) | `wrangler.jsonc` |
 
-Commands: `pnpm dev`, `pnpm test`, `pnpm test:e2e`, `pnpm lint`, `pnpm build`.
+Commands: `pnpm dev`, `pnpm test`, `pnpm test:e2e`, `pnpm lint`, `pnpm build`, `pnpm run deploy`.
 
 Rules:
 - Always ask me before making any assumption.

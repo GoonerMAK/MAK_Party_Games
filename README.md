@@ -2,6 +2,8 @@
 
 Party, card and board games for friends. One link, every game.
 
+**Play:** https://party-games.mak-party-games.workers.dev
+
 ## Games
 
 | Game | Status |
