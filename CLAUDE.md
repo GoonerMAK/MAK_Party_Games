@@ -8,7 +8,7 @@
 | Home page | `src/pages/Home/` |
 | Werewolf screens | `src/games/werewolf/` |
 | Werewolf rules engine (pure TS) | `src/games/werewolf/engine/` |
-| Test contracts (input for test agent) | `docs/contracts/` |
+| Design notes (why, house rules) | `docs/design.md` |
 | E2E tests (Playwright, Pixel 7) | `e2e/` |
 | CI: tests on PRs, deploy on merge to main | `.github/workflows/ci.yml` |
 | Cloudflare Worker config (static assets) | `wrangler.jsonc` |
