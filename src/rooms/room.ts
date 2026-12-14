@@ -10,6 +10,8 @@ export type Room = {
   phase: RoomPhase
   players: Member[]
   watchers: Member[]
+  draft: unknown
+  match: unknown
 }
 
 export type RoomResult = { ok: true; room: Room } | { ok: false; error: RoomError }
@@ -30,13 +32,13 @@ export function findByKey(room: Room, key: string): Member | undefined {
   return allMembers(room).find((member) => member.key === key)
 }
 
-export function createRoom(code: string, game: string, host: Newcomer): RoomResult {
+export function createRoom(code: string, game: string, host: Newcomer, draft: unknown): RoomResult {
   if (host.name === undefined) return { ok: false, error: 'needName' }
   const name = cleanName(host.name)
   if (!name) return { ok: false, error: 'badName' }
   return {
     ok: true,
-    room: { code, game, hostId: host.id, phase: 'lobby', players: [{ id: host.id, key: host.key, name }], watchers: [] },
+    room: { code, game, hostId: host.id, phase: 'lobby', players: [{ id: host.id, key: host.key, name }], watchers: [], draft, match: null },
   }
 }
 
@@ -56,6 +58,7 @@ export function join(room: Room, newcomer: Newcomer): JoinResult {
 
 export function reorder(room: Room, actorId: MemberId, order: MemberId[]): RoomResult {
   if (actorId !== room.hostId) return { ok: false, error: 'notHost' }
+  if (room.phase !== 'lobby') return { ok: false, error: 'notInLobby' }
   const byId = new Map(room.players.map((player) => [player.id, player]))
   const isPermutation = order.length === byId.size && new Set(order).size === order.length && order.every((id) => byId.has(id))
   if (!isPermutation) return { ok: false, error: 'badOrder' }
@@ -65,6 +68,7 @@ export function reorder(room: Room, actorId: MemberId, order: MemberId[]): RoomR
 export function remove(room: Room, actorId: MemberId, targetId: MemberId): RoomResult {
   if (actorId !== room.hostId) return { ok: false, error: 'notHost' }
   if (targetId === room.hostId || !allMembers(room).some((member) => member.id === targetId)) return { ok: false, error: 'notFound' }
+  if (room.phase !== 'lobby' && room.players.some((member) => member.id === targetId)) return { ok: false, error: 'notInLobby' }
   return {
     ok: true,
     room: {
@@ -75,12 +79,27 @@ export function remove(room: Room, actorId: MemberId, targetId: MemberId): RoomR
   }
 }
 
-export function startGame(room: Room): Room {
-  return { ...room, phase: 'playing' }
+export function setDraft(room: Room, actorId: MemberId, draft: unknown): RoomResult {
+  if (actorId !== room.hostId) return { ok: false, error: 'notHost' }
+  if (room.phase !== 'lobby') return { ok: false, error: 'notInLobby' }
+  return { ok: true, room: { ...room, draft } }
 }
 
-export function finishGame(room: Room): Room {
-  return { ...room, phase: 'lobby', players: [...room.players, ...room.watchers], watchers: [] }
+export function offlinePlayers(room: Room, online: ReadonlySet<MemberId>): Member[] {
+  return room.players.filter((player) => !online.has(player.id))
+}
+
+export function beginGame(room: Room, actorId: MemberId, online: ReadonlySet<MemberId>, match: unknown): RoomResult {
+  if (actorId !== room.hostId) return { ok: false, error: 'notHost' }
+  if (room.phase !== 'lobby') return { ok: false, error: 'notInLobby' }
+  if (offlinePlayers(room, online).length > 0) return { ok: false, error: 'playersOffline' }
+  return { ok: true, room: { ...room, phase: 'playing', match } }
+}
+
+export function endGame(room: Room, actorId: MemberId): RoomResult {
+  if (actorId !== room.hostId) return { ok: false, error: 'notHost' }
+  if (room.phase !== 'playing') return { ok: false, error: 'notPlaying' }
+  return { ok: true, room: { ...room, phase: 'lobby', match: null, players: [...room.players, ...room.watchers], watchers: [] } }
 }
 
 export function toPublic(room: Room, online: ReadonlySet<MemberId>): PublicRoom {
@@ -92,5 +111,6 @@ export function toPublic(room: Room, online: ReadonlySet<MemberId>): PublicRoom 
     phase: room.phase,
     players: room.players.map(publicMember),
     watchers: room.watchers.map(publicMember),
+    draft: room.draft,
   }
 }

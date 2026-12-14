@@ -14,6 +14,7 @@ export type PublicRoom = {
   phase: RoomPhase
   players: PublicMember[]
   watchers: PublicMember[]
+  draft: unknown
 }
 
 export type RoomError =
@@ -28,14 +29,24 @@ export type RoomError =
   | 'badOrder'
   | 'notFound'
   | 'badMessage'
+  | 'notInLobby'
+  | 'notPlaying'
+  | 'playersOffline'
+  | 'badSetup'
+  | 'cannotStart'
+  | 'badAction'
 
 export type ClientMessage =
   | { type: 'hello'; key: string; game: string; name?: string; create?: boolean }
   | { type: 'reorder'; order: MemberId[] }
   | { type: 'remove'; memberId: MemberId }
+  | { type: 'setup'; draft: unknown }
+  | { type: 'start' }
+  | { type: 'act'; action: unknown }
+  | { type: 'end' }
 
 export type ServerMessage =
-  | { type: 'room'; room: PublicRoom; you: MemberId }
+  | { type: 'room'; room: PublicRoom; you: MemberId; match: unknown }
   | { type: 'error'; error: RoomError }
   | { type: 'removed' }
 
@@ -65,6 +76,13 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return isStringArray(message.order) ? { type: 'reorder', order: message.order } : null
     case 'remove':
       return typeof message.memberId === 'string' ? { type: 'remove', memberId: message.memberId } : null
+    case 'setup':
+      return 'draft' in message ? { type: 'setup', draft: message.draft } : null
+    case 'act':
+      return 'action' in message ? { type: 'act', action: message.action } : null
+    case 'start':
+    case 'end':
+      return { type: message.type }
     default:
       return null
   }

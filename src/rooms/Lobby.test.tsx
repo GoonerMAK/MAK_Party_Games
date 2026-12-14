@@ -17,6 +17,7 @@ const ROOM: PublicRoom = {
     { id: 'b', name: 'Ben', online: false },
   ],
   watchers: [],
+  draft: null,
 }
 const LINK = 'https://example.test/werewolf/room/WOLF'
 

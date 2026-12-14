@@ -6,6 +6,7 @@ import { isRoomCode, newRoomCode, roomPath } from './code'
 import { Lobby } from './Lobby'
 import { NameForm } from './NameForm'
 import type { RoomError } from './protocol'
+import { ROOM_SCREENS } from './roomScreens'
 import { useRoom } from './useRoom'
 import type { RoomIntent } from './useRoom'
 import styles from './Room.module.css'
@@ -22,12 +23,19 @@ const ERROR_TEXT: Record<RoomError, string> = {
   badOrder: 'The seats changed. Try again.',
   notFound: 'That player already left.',
   badMessage: 'Something went wrong. Try again.',
+  notInLobby: 'That can only be done before the game starts.',
+  notPlaying: 'The game has already ended.',
+  playersOffline: 'Everyone needs to be online to start.',
+  badSetup: 'That setup isn’t valid.',
+  cannotStart: 'The deck doesn’t fit the room yet.',
+  badAction: 'That can’t be done right now.',
 }
 
 function RoomSession({ game, code, intent }: { game: GameInfo; code: string; intent: RoomIntent }) {
   const navigate = useNavigate()
   const retryWithNewCode = useCallback(() => navigate(roomPath(game.id, newRoomCode()), { replace: true, state: intent }), [navigate, game.id, intent])
-  const { view, joinAs, reorder, remove } = useRoom(code, game.id, intent, retryWithNewCode)
+  const { view, joinAs, reorder, remove, controls } = useRoom(code, game.id, intent, retryWithNewCode)
+  const screens = ROOM_SCREENS[game.id]
   const link = `${location.origin}${roomPath(game.id, code)}`
 
   function content() {
@@ -67,7 +75,14 @@ function RoomSession({ game, code, intent }: { game: GameInfo; code: string; int
                 {ERROR_TEXT[view.error]}
               </p>
             )}
-            <Lobby room={view.room} you={view.you} link={link} onReorder={reorder} onRemove={remove} />
+            {view.room.phase === 'lobby' ? (
+              <>
+                <Lobby room={view.room} you={view.you} link={link} onReorder={reorder} onRemove={remove} />
+                {screens && <screens.Setup room={view.room} you={view.you} match={view.match} controls={controls} />}
+              </>
+            ) : (
+              screens && <screens.Play room={view.room} you={view.you} match={view.match} controls={controls} />
+            )}
           </>
         )
     }

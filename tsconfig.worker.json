@@ -17,5 +17,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["worker", "src/rooms/protocol.ts", "src/rooms/room.ts", "src/rooms/code.ts"]
+  "include": ["worker"]
 }

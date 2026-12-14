@@ -1,16 +1,18 @@
 import { routePartykitRequest, Server } from 'partyserver'
 import type { Connection, WSMessage } from 'partyserver'
 import { isRoomCode } from '../src/rooms/code'
+import { ROOM_GAMES } from '../src/rooms/games'
 import { parseClientMessage } from '../src/rooms/protocol'
 import type { ClientMessage, MemberId, RoomError, ServerMessage } from '../src/rooms/protocol'
-import { createRoom, join, remove, reorder, toPublic } from '../src/rooms/room'
-import type { JoinResult, Room } from '../src/rooms/room'
+import { beginGame, createRoom, endGame, join, remove, reorder, setDraft, toPublic } from '../src/rooms/room'
+import type { JoinResult, Room, RoomResult } from '../src/rooms/room'
 
 const EMPTY_ROOM_LIFETIME_MS = 30 * 60 * 1000
 const REMOVED_CLOSE_CODE = 4000
 
-type Seat = { memberId: MemberId }
+type ConnectionSeat = { memberId: MemberId }
 type Hello = Extract<ClientMessage, { type: 'hello' }>
+type RoomCommand = Exclude<ClientMessage, Hello>
 
 function send(connection: Connection, message: ServerMessage) {
   connection.send(JSON.stringify(message))
@@ -20,27 +22,32 @@ function sendError(connection: Connection, error: RoomError) {
   send(connection, { type: 'error', error })
 }
 
+function randomSeed(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff
+}
+
 export class RoomServer extends Server<Env> {
   static options = { hibernate: true }
 
   room: Room | null = null
 
   async onStart() {
-    this.room = (await this.ctx.storage.get<Room>('room')) ?? null
+    const stored = await this.ctx.storage.get<Room>('room')
+    this.room = stored ? { ...stored, draft: stored.draft ?? ROOM_GAMES[stored.game]?.initialDraft() ?? null, match: stored.match ?? null } : null
   }
 
   async onConnect() {
     await this.ctx.storage.deleteAlarm()
   }
 
-  async onMessage(connection: Connection<Seat>, raw: WSMessage) {
+  async onMessage(connection: Connection<ConnectionSeat>, raw: WSMessage) {
     const message = parseClientMessage(raw)
     if (!message) return sendError(connection, 'badMessage')
     if (message.type === 'hello') return this.hello(connection, message)
 
     const actorId = connection.state?.memberId
     if (!this.room || !actorId) return sendError(connection, 'notFound')
-    const result = message.type === 'reorder' ? reorder(this.room, actorId, message.order) : remove(this.room, actorId, message.memberId)
+    const result = this.command(this.room, actorId, message)
     if (!result.ok) return sendError(connection, result.error)
     if (message.type === 'remove') this.dropMember(message.memberId)
     await this.save(result.room)
@@ -54,6 +61,38 @@ export class RoomServer extends Server<Env> {
     await this.leave(connection)
   }
 
+  async onAlarm() {
+    if ([...this.getConnections()].length > 0) return
+    this.room = null
+    await this.ctx.storage.deleteAll()
+  }
+
+  private command(room: Room, actorId: MemberId, message: RoomCommand): RoomResult {
+    const game = ROOM_GAMES[room.game]
+    switch (message.type) {
+      case 'reorder':
+        return reorder(room, actorId, message.order)
+      case 'remove':
+        return remove(room, actorId, message.memberId)
+      case 'setup': {
+        const draft = game.parseDraft(message.draft)
+        return draft === null ? { ok: false, error: 'badSetup' } : setDraft(room, actorId, draft)
+      }
+      case 'start': {
+        const seats = room.players.map(({ id, name }) => ({ id, name }))
+        if (!game.canStart(room.draft, seats)) return { ok: false, error: 'cannotStart' }
+        return beginGame(room, actorId, this.onlineIds(), game.start(room.draft, seats, randomSeed()))
+      }
+      case 'act': {
+        if (room.phase !== 'playing') return { ok: false, error: 'notPlaying' }
+        const result = game.act(room.match, actorId, message.action)
+        return result.ok ? { ok: true, room: { ...room, match: result.state } } : { ok: false, error: 'badAction' }
+      }
+      case 'end':
+        return endGame(room, actorId)
+    }
+  }
+
   private async leave(connection: Connection) {
     const remaining = [...this.getConnections()].filter((other) => other.id !== connection.id)
     if (remaining.length === 0) {
@@ -63,13 +102,7 @@ export class RoomServer extends Server<Env> {
     this.broadcastRoom(connection.id)
   }
 
-  async onAlarm() {
-    if ([...this.getConnections()].length > 0) return
-    this.room = null
-    await this.ctx.storage.deleteAll()
-  }
-
-  private async hello(connection: Connection<Seat>, hello: Hello) {
+  private async hello(connection: Connection<ConnectionSeat>, hello: Hello) {
     const result = this.admit(hello)
     if (!result.ok) return sendError(connection, result.error)
     connection.setState({ memberId: result.memberId })
@@ -79,19 +112,20 @@ export class RoomServer extends Server<Env> {
   private admit(hello: Hello): JoinResult {
     const newcomer = { id: crypto.randomUUID(), key: hello.key, name: hello.name }
     if (!this.room) {
+      const game = ROOM_GAMES[hello.game]
       if (!hello.create) return { ok: false, error: 'noRoom' }
-      const created = createRoom(this.name, hello.game, newcomer)
+      if (!game) return { ok: false, error: 'wrongGame' }
+      const created = createRoom(this.name, hello.game, newcomer, game.initialDraft())
       return created.ok ? { ok: true, room: created.room, memberId: newcomer.id } : created
     }
     if (this.room.game !== hello.game) return { ok: false, error: 'wrongGame' }
     const joined = join(this.room, newcomer)
-    if (hello.create && joined.ok && joined.memberId === newcomer.id) return { ok: false, error: 'codeTaken' }
-    if (hello.create && !joined.ok) return { ok: false, error: 'codeTaken' }
+    if (hello.create && (!joined.ok || joined.memberId === newcomer.id)) return { ok: false, error: 'codeTaken' }
     return joined
   }
 
   private dropMember(memberId: MemberId) {
-    for (const connection of this.getConnections<Seat>()) {
+    for (const connection of this.getConnections<ConnectionSeat>()) {
       if (connection.state?.memberId !== memberId) continue
       send(connection, { type: 'removed' })
       connection.setState(null)
@@ -105,12 +139,23 @@ export class RoomServer extends Server<Env> {
     this.broadcastRoom()
   }
 
+  private seated(closingId?: string): Connection<ConnectionSeat>[] {
+    return [...this.getConnections<ConnectionSeat>()].filter((connection) => connection.id !== closingId && connection.state?.memberId)
+  }
+
+  private onlineIds(closingId?: string): Set<MemberId> {
+    return new Set(this.seated(closingId).map((connection) => connection.state!.memberId))
+  }
+
   private broadcastRoom(closingId?: string) {
     if (!this.room) return
-    const seated = [...this.getConnections<Seat>()].filter((connection) => connection.id !== closingId && connection.state?.memberId)
-    const online = new Set(seated.map((connection) => connection.state!.memberId))
-    const room = toPublic(this.room, online)
-    for (const connection of seated) send(connection, { type: 'room', room, you: connection.state!.memberId })
+    const room = this.room
+    const game = ROOM_GAMES[room.game]
+    const publicRoom = toPublic(room, this.onlineIds(closingId))
+    for (const connection of this.seated(closingId)) {
+      const you = connection.state!.memberId
+      send(connection, { type: 'room', room: publicRoom, you, match: room.match === null ? null : game.view(room.match, you) })
+    }
   }
 }
 
