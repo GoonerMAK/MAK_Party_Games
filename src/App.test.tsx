@@ -37,3 +37,23 @@ describe('App routes', () => {
     expect(screen.getByTestId('home-page')).toBeInTheDocument()
   })
 })
+
+describe('room routes', () => {
+  afterEach(cleanup)
+
+  it('offers playing on everyone’s phone on the werewolf page', () => {
+    renderAt('/werewolf')
+    expect(screen.getByTestId('play-own-phones')).toBeInTheDocument()
+    expect(screen.getByTestId('setup-screen')).toBeInTheDocument()
+  })
+
+  it('sends an unknown game’s room link home', () => {
+    renderAt('/chess/room/WOLF')
+    expect(screen.getByTestId('home-page')).toBeInTheDocument()
+  })
+
+  it('sends a malformed room code back to the game', () => {
+    renderAt('/werewolf/room/WO1F')
+    expect(screen.getByTestId('werewolf-page')).toBeInTheDocument()
+  })
+})

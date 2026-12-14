@@ -47,3 +47,12 @@ Werewolf rules vary between editions. These are the choices made here:
 - The day timer is only a display. The engine never ends the day by itself, so the table decides when talking stops.
 - The Mayor's double vote, the Village Idiot always voting to eliminate and the Pacifist always voting to spare are shown as reminders only. Votes happen out loud, so the app can't check them.
 - A silenced or sent-away player can still be voted out. The app shows a reminder and leaves the rest to the table.
+
+## Rooms (own-phone play)
+
+- Rooms aren't tied to a game, so every future game reuses the same lobby.
+- No accounts: a seat belongs to the phone, so a locked screen or lost signal never costs a player their seat.
+- Removing a player is for fixing mistakes, not stopping pranks, so there's no ban list.
+- Late arrivals watch, then play the next game. Rooms outlive a game so the group keeps one code.
+- Seat dragging is hand-written instead of using a library, to keep phones fast and the bundle small.
+- The Cloudflare Vite plugin stays on 1.x, because 2.x drops `wrangler.jsonc`. Moving to 2.x is its own change.

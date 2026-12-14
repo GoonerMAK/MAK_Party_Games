@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+import { parseClientMessage, ROOM_CAPACITY } from './protocol'
+import { cleanName, createRoom, finishGame, join, remove, reorder, startGame, toPublic } from './room'
+import type { Room } from './room'
+
+const KEY = (n: number) => `key-${String(n).padStart(16, '0')}`
+
+function hostRoom(): Room {
+  const result = createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: 'Host' })
+  if (!result.ok) throw new Error(result.error)
+  return result.room
+}
+
+function withPlayers(room: Room, names: string[]): Room {
+  return names.reduce((current, name, index) => {
+    const result = join(current, { id: `p${index + 1}`, key: KEY(index + 1), name })
+    if (!result.ok) throw new Error(result.error)
+    return result.room
+  }, room)
+}
+
+describe('cleanName', () => {
+  it('trims and collapses spaces', () => {
+    expect(cleanName('  Ana   Lee ')).toBe('Ana Lee')
+  })
+
+  it('rejects empty and too long names', () => {
+    expect(cleanName('   ')).toBeNull()
+    expect(cleanName(undefined)).toBeNull()
+    expect(cleanName('x'.repeat(21))).toBeNull()
+    expect(cleanName('x'.repeat(20))).toBe('x'.repeat(20))
+  })
+})
+
+describe('createRoom', () => {
+  it('makes the creator host and first seat', () => {
+    const room = hostRoom()
+    expect(room).toMatchObject({ code: 'WOLF', game: 'werewolf', hostId: 'h', phase: 'lobby', watchers: [] })
+    expect(room.players.map((p) => p.name)).toEqual(['Host'])
+  })
+
+  it('needs a valid name', () => {
+    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0) })).toEqual({ ok: false, error: 'needName' })
+    expect(createRoom('WOLF', 'werewolf', { id: 'h', key: KEY(0), name: ' ' })).toEqual({ ok: false, error: 'badName' })
+  })
+})
+
+describe('join', () => {
+  it('adds players to the end of the seat order', () => {
+    const room = withPlayers(hostRoom(), ['Ann', 'Ben'])
+    expect(room.players.map((p) => p.name)).toEqual(['Host', 'Ann', 'Ben'])
+  })
+
+  it('returns the same seat for a known key, ignoring the name', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    const again = join(room, { id: 'new', key: KEY(1), name: 'Someone else' })
+    expect(again).toEqual({ ok: true, room, memberId: 'p1' })
+  })
+
+  it('asks for a name from an unknown key without one', () => {
+    expect(join(hostRoom(), { id: 'x', key: KEY(9) })).toEqual({ ok: false, error: 'needName' })
+  })
+
+  it('refuses a name already in the room, ignoring case', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    expect(join(room, { id: 'x', key: KEY(9), name: ' ann ' })).toEqual({ ok: false, error: 'nameTaken' })
+  })
+
+  it('refuses a bad name', () => {
+    expect(join(hostRoom(), { id: 'x', key: KEY(9), name: '' })).toEqual({ ok: false, error: 'badName' })
+  })
+
+  it('holds at most 20 people, players and watchers together', () => {
+    const names = Array.from({ length: ROOM_CAPACITY - 2 }, (_, i) => `P${i}`)
+    const started = startGame(withPlayers(hostRoom(), names))
+    const watched = join(started, { id: 'w', key: KEY(50), name: 'Watcher' })
+    if (!watched.ok) throw new Error(watched.error)
+    expect(join(watched.room, { id: 'x', key: KEY(51), name: 'Late' })).toEqual({ ok: false, error: 'roomFull' })
+  })
+
+  it('lets a known key back in even when the room is full', () => {
+    const names = Array.from({ length: ROOM_CAPACITY - 1 }, (_, i) => `P${i}`)
+    const room = withPlayers(hostRoom(), names)
+    expect(join(room, { id: 'x', key: KEY(3) })).toMatchObject({ ok: true, memberId: 'p3' })
+  })
+
+  it('makes newcomers watchers once the game has started', () => {
+    const room = startGame(withPlayers(hostRoom(), ['Ann']))
+    const result = join(room, { id: 'w', key: KEY(9), name: 'Late' })
+    if (!result.ok) throw new Error(result.error)
+    expect(result.room.players.map((p) => p.name)).toEqual(['Host', 'Ann'])
+    expect(result.room.watchers.map((p) => p.name)).toEqual(['Late'])
+  })
+})
+
+describe('finishGame', () => {
+  it('returns to the lobby and seats watchers after the players', () => {
+    const started = startGame(withPlayers(hostRoom(), ['Ann']))
+    const result = join(started, { id: 'w', key: KEY(9), name: 'Late' })
+    if (!result.ok) throw new Error(result.error)
+    const room = finishGame(result.room)
+    expect(room.phase).toBe('lobby')
+    expect(room.players.map((p) => p.name)).toEqual(['Host', 'Ann', 'Late'])
+    expect(room.watchers).toEqual([])
+  })
+})
+
+describe('reorder', () => {
+  it('lets the host set a new seat order', () => {
+    const room = withPlayers(hostRoom(), ['Ann', 'Ben'])
+    const result = reorder(room, 'h', ['p2', 'h', 'p1'])
+    if (!result.ok) throw new Error(result.error)
+    expect(result.room.players.map((p) => p.name)).toEqual(['Ben', 'Host', 'Ann'])
+  })
+
+  it('refuses anyone but the host', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    expect(reorder(room, 'p1', ['p1', 'h'])).toEqual({ ok: false, error: 'notHost' })
+  })
+
+  it('refuses an order that is not exactly the current players', () => {
+    const room = withPlayers(hostRoom(), ['Ann', 'Ben'])
+    expect(reorder(room, 'h', ['p1', 'h'])).toEqual({ ok: false, error: 'badOrder' })
+    expect(reorder(room, 'h', ['p1', 'h', 'h'])).toEqual({ ok: false, error: 'badOrder' })
+    expect(reorder(room, 'h', ['p1', 'h', 'zz'])).toEqual({ ok: false, error: 'badOrder' })
+  })
+})
+
+describe('remove', () => {
+  it('lets the host remove a player or watcher', () => {
+    const room = withPlayers(hostRoom(), ['Ann', 'Ben'])
+    const result = remove(room, 'h', 'p1')
+    if (!result.ok) throw new Error(result.error)
+    expect(result.room.players.map((p) => p.name)).toEqual(['Host', 'Ben'])
+  })
+
+  it('frees the name and key, so the phone can join again as a new player', () => {
+    const removed = remove(withPlayers(hostRoom(), ['Ann']), 'h', 'p1')
+    if (!removed.ok) throw new Error(removed.error)
+    expect(join(removed.room, { id: 'again', key: KEY(1) })).toEqual({ ok: false, error: 'needName' })
+    expect(join(removed.room, { id: 'again', key: KEY(7), name: 'Ann' })).toMatchObject({ ok: true, memberId: 'again' })
+  })
+
+  it('refuses non-hosts, the host themself and unknown ids', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    expect(remove(room, 'p1', 'h')).toEqual({ ok: false, error: 'notHost' })
+    expect(remove(room, 'h', 'h')).toEqual({ ok: false, error: 'notFound' })
+    expect(remove(room, 'h', 'zz')).toEqual({ ok: false, error: 'notFound' })
+  })
+})
+
+describe('toPublic', () => {
+  it('never includes the secret keys and marks who is online', () => {
+    const room = withPlayers(hostRoom(), ['Ann'])
+    const view = toPublic(room, new Set(['p1']))
+    expect(JSON.stringify(view)).not.toContain('key-')
+    expect(view.players).toEqual([
+      { id: 'h', name: 'Host', online: false },
+      { id: 'p1', name: 'Ann', online: true },
+    ])
+  })
+})
+
+describe('parseClientMessage', () => {
+  it('accepts well-formed messages', () => {
+    expect(parseClientMessage(JSON.stringify({ type: 'hello', key: KEY(1), game: 'werewolf', name: 'Ann', create: true }))).toEqual({
+      type: 'hello',
+      key: KEY(1),
+      game: 'werewolf',
+      name: 'Ann',
+      create: true,
+    })
+    expect(parseClientMessage(JSON.stringify({ type: 'reorder', order: ['a', 'b'] }))).toEqual({ type: 'reorder', order: ['a', 'b'] })
+    expect(parseClientMessage(JSON.stringify({ type: 'remove', memberId: 'a' }))).toEqual({ type: 'remove', memberId: 'a' })
+  })
+
+  it('rejects malformed messages', () => {
+    expect(parseClientMessage('not json')).toBeNull()
+    expect(parseClientMessage(new ArrayBuffer(2))).toBeNull()
+    expect(parseClientMessage(JSON.stringify({ type: 'hello', key: 'short', game: 'werewolf' }))).toBeNull()
+    expect(parseClientMessage(JSON.stringify({ type: 'reorder', order: [1] }))).toBeNull()
+    expect(parseClientMessage(JSON.stringify({ type: 'nope' }))).toBeNull()
+  })
+})

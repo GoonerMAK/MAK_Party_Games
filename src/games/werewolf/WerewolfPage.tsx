@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { StartRoom } from '../../rooms/StartRoom'
 import { describeGameOver, describeMorning } from './announcements'
 import { DayScreen } from './DayScreen'
 import { DealScreen } from './DealScreen'
@@ -89,7 +90,14 @@ export function WerewolfPage() {
   }
 
   function content() {
-    if (!game || !phase) return <SetupScreen key={names.join('|')} initialNames={names} onStart={start} />
+    if (!game || !phase) {
+      return (
+        <>
+          <StartRoom game="werewolf" />
+          <SetupScreen key={names.join('|')} initialNames={names} onStart={start} />
+        </>
+      )
+    }
     const key = gateKey(game)
     if (key !== null && openGate !== key) {
       return (
