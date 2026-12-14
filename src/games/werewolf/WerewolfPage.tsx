@@ -1,7 +1,172 @@
+import { useEffect, useState } from 'react'
+import { describeGameOver, describeMorning } from './announcements'
+import { DayScreen } from './DayScreen'
+import { DealScreen } from './DealScreen'
+import { apply, createGame, currentTurn } from './engine/engine'
+import { clearGame, loadGame, saveGame } from './engine/storage'
+import type { ActionError, GameAction, GameSetup, GameState } from './engine/types'
+import { GameOverScreen } from './GameOverScreen'
+import { HunterScreen } from './HunterScreen'
+import { MorningScreen } from './MorningScreen'
+import { NightTurnScreen } from './NightTurnScreen'
+import { PassGate } from './PassGate'
+import { PrinceScreen } from './PrinceScreen'
+import { SetupScreen } from './SetupScreen'
+import { speak } from './speak'
+import { useNow } from './useNow'
+import styles from './Werewolf.module.css'
+
+const EMPTY_NAMES = ['', '', '', '', '']
+
+const ERROR_TEXT: Record<ActionError, string> = {
+  wrongPhase: 'That can’t be done right now.',
+  notYourTurn: 'Start your turn first.',
+  notAllowed: 'That isn’t allowed for you tonight.',
+  invalidTarget: 'Pick a valid player.',
+  tooSoon: 'Wait for the minimum turn time.',
+  alreadyActed: 'You already acted this turn.',
+  notActed: 'Make your choice first.',
+  oneUseSpent: 'That power is already used.',
+  sameTargetTwice: 'You can’t pick the same player again.',
+  cardCountMismatch: 'The cards drawn don’t match the deck.',
+}
+
+function gateKey(state: GameState): string | null {
+  const phase = state.phase
+  if (phase.kind === 'deal') return `deal-${phase.seat}`
+  if (phase.kind === 'night') return `night-${phase.night}-${phase.lap}-${phase.seat}`
+  return null
+}
+
+function gateName(state: GameState): string {
+  const phase = state.phase
+  if (phase.kind === 'deal' || phase.kind === 'night') return state.players[phase.seat].name
+  return ''
+}
+
 export function WerewolfPage() {
+  const [game, setGame] = useState<GameState | null>(() => loadGame(localStorage))
+  const [names, setNames] = useState<string[]>(() => game?.players.map((p) => p.name) ?? EMPTY_NAMES)
+  const [openGate, setOpenGate] = useState<string | null>(null)
+  const [error, setError] = useState<ActionError | null>(null)
+  const now = useNow()
+
+  const phase = game?.phase
+  const announcement =
+    game && phase?.kind === 'morning' ? describeMorning(game, phase.news).join(' ') : game && phase?.kind === 'over' ? describeGameOver(game, phase.result) : null
+
+  useEffect(() => {
+    if (announcement && game?.setup.settings.readAloud) speak(announcement)
+  }, [announcement, game?.setup.settings.readAloud])
+
+  function start(setup: GameSetup) {
+    const created = createGame(setup)
+    saveGame(created, localStorage)
+    setNames(setup.playerNames)
+    setOpenGate(null)
+    setError(null)
+    setGame(created)
+  }
+
+  function dispatch(action: GameAction): boolean {
+    if (!game) return false
+    const result = apply(game, action)
+    if (!result.ok) {
+      setError(result.error)
+      return false
+    }
+    saveGame(result.state, localStorage)
+    setError(null)
+    setGame(result.state)
+    return true
+  }
+
+  function newGame() {
+    clearGame(localStorage)
+    setGame(null)
+    setOpenGate(null)
+    setError(null)
+  }
+
+  function content() {
+    if (!game || !phase) return <SetupScreen key={names.join('|')} initialNames={names} onStart={start} />
+    const key = gateKey(game)
+    if (key !== null && openGate !== key) {
+      return (
+        <PassGate
+          name={gateName(game)}
+          onReady={() => {
+            if (phase.kind === 'night') dispatch({ type: 'startTurn', now: Date.now() })
+            setOpenGate(key)
+            setError(null)
+          }}
+        />
+      )
+    }
+    switch (phase.kind) {
+      case 'deal':
+        return (
+          <DealScreen
+            state={game}
+            seat={phase.seat}
+            mismatch={error === 'cardCountMismatch'}
+            onSeen={() => dispatch({ type: 'seenRole' })}
+            onDraw={(role) => dispatch({ type: 'drawCard', playerId: phase.seat, role })}
+            onRedeal={() => dispatch({ type: 'redeal' })}
+          />
+        )
+      case 'night': {
+        const turn = currentTurn(game)
+        if (!turn) return null
+        return (
+          <NightTurnScreen
+            key={key}
+            state={game}
+            turn={turn}
+            now={now}
+            onAct={(input) => dispatch({ type: 'act', input })}
+            onEnd={() => dispatch({ type: 'endTurn', now: Date.now() })}
+          />
+        )
+      }
+      case 'morning':
+        return <MorningScreen state={game} news={phase.news} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />
+      case 'hunter':
+        return (
+          <HunterScreen
+            key={phase.hunterId}
+            state={game}
+            hunterId={phase.hunterId}
+            onShoot={(targetId) => dispatch({ type: 'hunterShoot', targetId, now: Date.now() })}
+          />
+        )
+      case 'day':
+        return (
+          <DayScreen
+            key={`${phase.day}-${phase.eliminationsLeft}`}
+            state={game}
+            endsAt={phase.endsAt}
+            eliminationsLeft={phase.eliminationsLeft}
+            now={now}
+            onVote={(playerId) => dispatch({ type: 'voteOut', playerId, now: Date.now() })}
+          />
+        )
+      case 'princeSaved':
+        return <PrinceScreen state={game} princeId={phase.princeId} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />
+      case 'over':
+        return <GameOverScreen state={game} result={phase.result} onNewGame={newGame} />
+    }
+  }
+
   return (
-    <main data-testid="werewolf-page">
-      <h1>Werewolf</h1>
+    <main className={styles.page} data-testid="werewolf-page">
+      <h1 className={styles.title}>Werewolf</h1>
+      {error && error !== 'cardCountMismatch' && (
+        <p className={styles.errors} role="alert">
+          {ERROR_TEXT[error]}
+        </p>
+      )}
+      {content()}
     </main>
   )
 }
