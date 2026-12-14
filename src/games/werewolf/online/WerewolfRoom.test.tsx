@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PublicRoom } from '../../../rooms/protocol'
 import type { RoomControls } from '../../../rooms/roomScreens'
-import type { RoleId } from '../engine/types'
+import type { RoleId, TurnView } from '../engine/types'
 import { initialDraft } from './werewolfRoom'
-import type { WerewolfView } from './werewolfRoom'
+import type { NightView, WerewolfView } from './werewolfRoom'
 import { WerewolfRoomPlay } from './WerewolfRoomPlay'
 import { WerewolfRoomSetup } from './WerewolfRoomSetup'
 
@@ -112,14 +112,80 @@ describe('WerewolfRoomPlay', () => {
     expect(c.act).toHaveBeenCalledWith({ type: 'draw', role: 'werewolf' })
   })
 
-  it('shows the finished deal with a peek, and an end button for the host only', async () => {
-    renderPlay({ stage: 'dealt', role: 'villager' })
-    expect(screen.getByTestId('deal-done')).toBeInTheDocument()
+  it('shows the end of the night with a peek, and an end button for the host only', async () => {
+    renderPlay({ stage: 'nightOver', role: 'villager' })
+    expect(screen.getByTestId('night-over')).toBeInTheDocument()
     expect(screen.queryByTestId('end-game')).not.toBeInTheDocument()
     cleanup()
 
-    const c = renderPlay({ stage: 'dealt', role: 'seer' }, 'm0')
+    const c = renderPlay({ stage: 'nightOver', role: 'seer' }, 'm0')
     await userEvent.click(screen.getByTestId('end-game'))
     expect(c.end).toHaveBeenCalled()
+  })
+})
+
+function turn(patch: Partial<TurnView>): TurnView {
+  return { playerId: 1, night: 1, lap: 1, role: 'villager', allowed: ['cover'], info: [], started: true, acted: false, result: null, canEndAt: null, ...patch }
+}
+
+function nightView(patch: Partial<NightView> = {}): NightView {
+  const now = Date.now()
+  return {
+    stage: 'night',
+    now,
+    night: 1,
+    endsAt: now + 90_000,
+    players: NAMES.map((name, id) => ({ id, name, alive: true })),
+    role: 'villager',
+    turn: null,
+    acted: false,
+    result: null,
+    news: [],
+    lockAt: null,
+    witch: null,
+    ...patch,
+  }
+}
+
+describe('WerewolfRoomPlay at night', () => {
+  afterEach(cleanup)
+
+  it('shows the shared clock and sends the cover tap', async () => {
+    const c = renderPlay(nightView({ turn: turn({}) }))
+    expect(screen.getByTestId('night-clock')).toHaveTextContent('Night 1 · 1:30')
+    expect(screen.queryByTestId('target-1')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('target-0'))
+    await userEvent.click(screen.getByTestId('confirm-action'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'night', input: { kind: 'cover', targetId: 0 } })
+    expect(screen.queryByTestId('end-turn')).not.toBeInTheDocument()
+  })
+
+  it('waits with the result and any news, without a hint of who is still acting', () => {
+    renderPlay(nightView({ role: 'seer', acted: true, result: { kind: 'isWolf', targetId: 2, isWolf: false }, news: [{ kind: 'lover', playerId: 3 }] }))
+    expect(screen.getByTestId('turn-result')).toHaveTextContent('Cal is NOT a werewolf')
+    expect(screen.getByTestId('night-news')).toHaveTextContent('You are in love with Dee')
+    expect(screen.getByTestId('night-waiting')).toHaveTextContent('Waiting for the night to end.')
+  })
+
+  it('counts down the pack’s lock', () => {
+    const now = Date.now()
+    renderPlay(nightView({ role: 'werewolf', now, lockAt: now + 3000, turn: turn({ role: 'werewolf', allowed: ['wolfKill'] }) }))
+    expect(screen.getByTestId('wolf-lock')).toHaveTextContent('The pack agrees. Locking in 0:03.')
+  })
+
+  it('gives the Witch their choice with their own clock', async () => {
+    const now = Date.now()
+    const witchTurn = turn({ role: 'witch', lap: 2, allowed: ['witch'], info: [{ kind: 'witchVictims', playerIds: [2] }] })
+    const c = renderPlay(nightView({ role: 'witch', now, acted: true, witch: { turn: witchTurn, endsAt: now + 30_000 } }))
+    expect(screen.getByTestId('witch-clock')).toHaveTextContent('0:30 left to decide')
+    expect(screen.getByTestId('turn-info')).toHaveTextContent("Wolves' victims: Cal")
+    await userEvent.click(screen.getByTestId('witch-heal'))
+    await userEvent.click(screen.getByTestId('confirm-action'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'night', input: { kind: 'witch', heal: true, poisonTargetId: null } })
+  })
+
+  it('lets players without a turn watch', () => {
+    renderPlay(nightView({ role: 'villager' }))
+    expect(screen.getByTestId('night-watching')).toBeInTheDocument()
   })
 })

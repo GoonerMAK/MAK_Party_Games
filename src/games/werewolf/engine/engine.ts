@@ -269,6 +269,8 @@ function reduce(state: GameState, action: GameAction): void {
       return startTurn(state, action.now)
     case 'act':
       return act(state, action.input)
+    case 'pass':
+      return pass(state)
     case 'endTurn':
       return endTurn(state, action.now)
     case 'continue':
@@ -453,19 +455,49 @@ export function currentTurn(state: GameState): TurnView | null {
   const phase = state.phase
   if (phase.kind !== 'night') return null
   const internal = internalOf(state)
-  const player = state.players[phase.seat]
   const startedAt = internal.turn.startedAt
   return {
-    playerId: player.id,
-    night: phase.night,
-    lap: phase.lap,
-    role: player.role,
-    allowed: allowedFor(state, player, phase.night, phase.lap),
-    info: infoFor(state, player, phase.night, phase.lap),
+    ...turnFor(state, phase.seat, phase.lap)!,
     started: startedAt !== null,
     acted: internal.turn.acted,
     result: internal.turn.result,
     canEndAt: startedAt === null ? null : startedAt + state.setup.settings.minTurnSeconds * 1000,
+  }
+}
+
+export function turnFor(state: GameState, playerId: PlayerId, lap: 1 | 2): TurnView | null {
+  const phase = state.phase
+  if (phase.kind !== 'night' || !internalOf(state).night.order.includes(playerId)) return null
+  const player = state.players[playerId]
+  return {
+    playerId,
+    night: phase.night,
+    lap,
+    role: player.role,
+    allowed: allowedFor(state, player, phase.night, lap),
+    info: infoFor(state, player, phase.night, lap),
+    started: false,
+    acted: false,
+    result: null,
+    canEndAt: null,
+  }
+}
+
+export type PreviewResult = { ok: true; result: TurnResult } | { ok: false; error: ActionError }
+
+export function previewAct(state: GameState, playerId: PlayerId, input: TurnInput, lap: 1 | 2): PreviewResult {
+  const phase = state.phase
+  if (phase.kind !== 'night' || !internalOf(state).night.order.includes(playerId)) return { ok: false, error: 'wrongPhase' }
+  const trial = structuredClone(state)
+  trial.phase = { ...phase, lap, seat: playerId }
+  resetTurn(internalOf(trial))
+  internalOf(trial).turn.startedAt = 0
+  try {
+    act(trial, input)
+    return { ok: true, result: internalOf(trial).turn.result ?? { kind: 'none' } }
+  } catch (error) {
+    if (error instanceof ActionFailure) return { ok: false, error: error.code }
+    throw error
   }
 }
 
@@ -638,6 +670,15 @@ function act(state: GameState, input: TurnInput): void {
   internal.turn.acted = true
   internal.turn.result = result
   state.log.push({ kind: 'nightAction', night: phase.night, playerId: actor.id, input: logged })
+}
+
+function pass(state: GameState): void {
+  nightPhase(state)
+  const internal = internalOf(state)
+  if (internal.turn.startedAt === null) fail('notYourTurn')
+  if (internal.turn.acted) fail('alreadyActed')
+  internal.turn.acted = true
+  internal.turn.result = { kind: 'none' }
 }
 
 function livingNeighbours(state: GameState, id: PlayerId): Player[] {

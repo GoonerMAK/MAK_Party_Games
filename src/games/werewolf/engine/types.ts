@@ -191,6 +191,7 @@ export type GameAction =
   | { type: 'seenRole' }
   | { type: 'startTurn'; now: number }
   | { type: 'act'; input: TurnInput }
+  | { type: 'pass' }
   | { type: 'endTurn'; now: number }
   | { type: 'continue'; now: number }
   | { type: 'hunterShoot'; targetId: PlayerId; now: number }
