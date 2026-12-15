@@ -52,3 +52,9 @@ export function mostCoverTapped(log: LogEntry[]): { playerIds: PlayerId[]; taps:
   const playerIds = [...counts].filter(([, count]) => count === taps).map(([id]) => id).sort((a, b) => a - b)
   return { playerIds, taps }
 }
+
+export function describeTie(players: Named[], playerIds: PlayerId[], picked: PlayerId, votes?: number): string {
+  const names = playerIds.map((id) => players[id].name)
+  const each = votes === undefined ? '' : ` (${votes === 1 ? '1 vote' : `${votes} votes`} each)`
+  return `Tie between ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}${each}. The game picked ${players[picked].name}.`
+}

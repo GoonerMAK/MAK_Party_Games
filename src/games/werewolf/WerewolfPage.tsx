@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { StartRoom } from '../../rooms/StartRoom'
-import { describeGameOver, describeMorning } from './announcements'
+import { describeGameOver, describeMorning, describeTie } from './announcements'
 import { DayScreen } from './DayScreen'
 import { DealScreen } from './DealScreen'
 import { apply, createGame, currentTurn } from './engine/engine'
@@ -50,6 +50,7 @@ export function WerewolfPage() {
   const [names, setNames] = useState<string[]>(() => game?.players.map((p) => p.name) ?? EMPTY_NAMES)
   const [openGate, setOpenGate] = useState<string | null>(null)
   const [error, setError] = useState<ActionError | null>(null)
+  const [tieNotice, setTieNotice] = useState<string | null>(null)
   const now = useNow()
 
   const phase = game?.phase
@@ -77,6 +78,8 @@ export function WerewolfPage() {
       return false
     }
     saveGame(result.state, localStorage)
+    const tie = result.state.log.slice(game.log.length).find((entry) => entry.kind === 'tieBreak')
+    setTieNotice(tie?.kind === 'tieBreak' ? describeTie(result.state.players, tie.playerIds, tie.picked) : null)
     setError(null)
     setGame(result.state)
     return true
@@ -84,6 +87,7 @@ export function WerewolfPage() {
 
   function newGame() {
     clearGame(localStorage)
+    setTieNotice(null)
     setGame(null)
     setOpenGate(null)
     setError(null)
@@ -160,6 +164,7 @@ export function WerewolfPage() {
             eliminationsLeft={phase.eliminationsLeft}
             now={now}
             onVote={(playerId) => dispatch({ type: 'voteOut', playerId, now: Date.now() })}
+            onTie={(playerIds) => dispatch({ type: 'voteTie', playerIds, now: Date.now() })}
           />
         )
       case 'princeSaved':
@@ -178,6 +183,11 @@ export function WerewolfPage() {
   return (
     <main className={styles.page} data-testid="werewolf-page">
       <h1 className={styles.title}>Werewolf</h1>
+      {tieNotice && (
+        <p className={styles.result} data-testid="tie-notice">
+          {tieNotice}
+        </p>
+      )}
       {error && error !== 'cardCountMismatch' && (
         <p className={styles.errors} role="alert">
           {ERROR_TEXT[error]}

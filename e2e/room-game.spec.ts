@@ -247,3 +247,54 @@ test('game over shows every phone the winner and the whole story, then the host 
   await host.getByTestId('new-game').tap()
   for (const phone of phones) await expect(phone.getByTestId('lobby')).toBeVisible()
 })
+
+async function playToDay(host: Page, phones: Page[]) {
+  await dealCards(host, phones, ['werewolf', 'villager', 'seer', 'villager', 'villager', 'villager'])
+  await tap(phones[0], 5)
+  await tap(phones[2], 0)
+  for (const phone of [phones[1], phones[3], phones[4], phones[5]]) await tap(phone, 0)
+  await expect(host.getByTestId('news-continue')).toBeVisible({ timeout: 15_000 })
+  await host.getByTestId('news-continue').tap()
+  for (const phone of phones) await expect(phone.getByTestId('day-timer')).toBeVisible()
+}
+
+test('a phone vote shows every vote live, and a tie is broken at random on every phone', async ({ page: host, browser }) => {
+  const { phones } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await playToDay(host, phones)
+
+  await expect(phones[3].getByTestId('vote-waiting')).toBeVisible()
+  await host.getByTestId('vote-start').tap()
+  await expect(phones[5].getByTestId('vote-cannot')).toBeVisible()
+  await phones[0].getByTestId('cast-1').tap()
+  await expect(phones[4].getByTestId('ballot-0')).toHaveText('Ann → Ben')
+  await phones[1].getByTestId('cast-0').tap()
+  await phones[2].getByTestId('cast-0').tap()
+  await phones[3].getByTestId('cast-1').tap()
+  await expect(phones[3].getByTestId('vote-closing')).toHaveCount(0)
+  await phones[4].getByTestId('cast-abstain').tap()
+  await expect(phones[3].getByTestId('vote-closing')).toBeVisible()
+
+  for (const phone of phones) {
+    await expect(phone.getByTestId('verdict')).toContainText('Tie between Ann and Ben (2 votes each). The game picked', { timeout: 10_000 })
+    await expect(phone.getByTestId('verdict-totals')).toHaveText('Ann: 2 · Ben: 2 · Abstain: 1')
+  }
+  await host.getByTestId('verdict-continue').tap()
+  await expect(phones[3].getByTestId('game-winner').or(phones[3].getByTestId('night-clock'))).toBeVisible()
+})
+
+test('hands up: the host records who was voted out in one tap', async ({ page: host, browser }) => {
+  const { phones } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await host.getByTestId('voting-handsUp').tap()
+  await expect(phones[1].getByTestId('voting-handsUp')).toBeChecked()
+  await playToDay(host, phones)
+
+  await expect(phones[2].getByTestId('handsup-waiting')).toBeVisible()
+  await host.getByTestId('vote-target-3').tap()
+  await host.getByTestId('vote-confirm').tap()
+  for (const phone of phones) await expect(phone.getByTestId('verdict')).toHaveText('Dee is voted out.')
+  await expect(phones[3].getByTestId('dead-banner')).toBeVisible()
+  await host.getByTestId('verdict-continue').tap()
+  for (const phone of phones) await expect(phone.getByTestId('night-clock')).toContainText('Night 2')
+})

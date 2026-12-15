@@ -50,7 +50,7 @@ Werewolf rules vary between editions. These are the choices made here:
 ### Left to the players on purpose
 
 - The day timer is only a display. The engine never ends the day by itself, so the table decides when talking stops.
-- The Mayor's double vote, the Village Idiot always voting to eliminate and the Pacifist always voting to spare are shown as reminders only. Votes happen out loud, so the app can't check them.
+- When votes happen out loud (pass-the-phone and hands-up rooms), the Mayor's double vote, the Village Idiot always voting to eliminate and the Pacifist always voting to spare are reminders only, because the app can't see the hands.
 - A silenced or sent-away player can still be voted out. The app shows a reminder and leaves the rest to the table.
 
 ## Rooms (own-phone play)
@@ -83,3 +83,13 @@ Werewolf rules vary between editions. These are the choices made here:
 - Only the host's phone reads aloud, so the room hears one voice.
 - Phones never receive the "wolves can't hunt tonight" flag. It would tell everyone the Diseased was eaten.
 - A lover who dies from the Hunter's shot is announced as "died too", without saying why, so the shot doesn't reveal who the lovers are.
+
+### Werewolf vote in a room
+
+- The host opens the vote, so nobody votes before the table has talked.
+- Votes show live by name, so the table can argue over them, but totals only appear once the vote closes. Live totals would reveal the Mayor straight away.
+- Most votes wins. Abstain is a vote to skip; a missing vote counts for nothing, so a host closing early can't tip the result.
+- Abstain wins any tie it's part of, so a split village errs on the side of no elimination. A tie between players is broken at random by the game's seeded randomness, and every phone is told it was random.
+- Once everyone has voted, the vote closes after a short countdown that doesn't restart on changes, which leaves room for last-second switches.
+- Hands-up rooms and pass-the-phone get the same random tie-break through a Tie button, so ties settle the same way in every mode.
+- Self-votes are allowed, so a Tanner can try to get themselves voted out.

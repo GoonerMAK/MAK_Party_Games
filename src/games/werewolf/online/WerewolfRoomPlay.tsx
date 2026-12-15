@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RoomScreenProps } from '../../../rooms/roomScreens'
-import { dayReminders, describeGameOver, describeMorning } from '../announcements'
+import { dayReminders, describeGameOver, describeMorning, describeTie } from '../announcements'
 import { ROLES } from '../engine/roles'
 import type { PlayerId, RoleId, TurnInput } from '../engine/types'
 import { GameOverScreen } from '../GameOverScreen'
@@ -9,9 +9,11 @@ import { MorningScreen } from '../MorningScreen'
 import { NightTurnScreen } from '../NightTurnScreen'
 import { describeInfo, describeResult } from '../nightText'
 import { speak } from '../speak'
+import { VoteRecorder } from '../VoteRecorder'
 import { formatClock, useNow } from '../useNow'
 import styles from '../Werewolf.module.css'
-import type { DayView, HunterShot, HunterView, MorningView, NightPlayer, NightView, TimerOp, WerewolfView } from './werewolfRoom'
+import type { Ballot } from './dayVote'
+import type { DayView, HunterShot, HunterView, MorningView, NightPlayer, NightView, TimerOp, VerdictView, VoteView, WerewolfView } from './werewolfRoom'
 
 function RoleCard({ role }: { role: RoleId }) {
   return (
@@ -231,7 +233,137 @@ const TIMER_BUTTONS: { op: TimerOp; label: string }[] = [
   { op: 'add', label: '+1 min' },
 ]
 
-function RoomDay({ view, isHost, onTimer }: { view: DayView; isHost: boolean; onTimer: (op: TimerOp) => void }) {
+function choiceName(players: NightPlayer[], choice: Ballot): string {
+  return choice === 'abstain' ? 'Abstain' : players[choice].name
+}
+
+function RoomVote({ players, vote, isHost, offset, onVote, onClose }: {
+  players: NightPlayer[]
+  vote: VoteView
+  isHost: boolean
+  offset: number
+  onVote: (choice: Ballot) => void
+  onClose: () => void
+}) {
+  const pick = (choice: Ballot, label: string, testId: string) => (
+    <button
+      key={testId}
+      type="button"
+      aria-pressed={vote.mine === choice}
+      className={vote.mine === choice ? styles.selected : undefined}
+      data-testid={testId}
+      onClick={() => onVote(choice)}
+    >
+      {label}
+    </button>
+  )
+  return (
+    <>
+      <ul className={styles.info} data-testid="vote-ballots">
+        {vote.ballots.map(({ playerId, choice }) => (
+          <li key={playerId} data-testid={`ballot-${playerId}`}>
+            {choice === null ? `${players[playerId].name}: not voted yet` : `${players[playerId].name} → ${choiceName(players, choice)}`}
+          </li>
+        ))}
+      </ul>
+      {vote.closesAt !== null && (
+        <Countdown until={vote.closesAt} offset={offset} testId="vote-closing">
+          {(left) => `Everyone has voted. Closing in ${left}.`}
+        </Countdown>
+      )}
+      {vote.canVote ? (
+        <div className={styles.targets}>
+          {vote.players && players.filter((p) => p.alive).map((p) => pick(p.id, p.name, `cast-${p.id}`))}
+          {vote.abstain && pick('abstain', 'Abstain', 'cast-abstain')}
+        </div>
+      ) : (
+        <p className={styles.muted} data-testid="vote-cannot">
+          You can’t vote today.
+        </p>
+      )}
+      {isHost && (
+        <button type="button" data-testid="vote-close" onClick={onClose}>
+          Close the vote
+        </button>
+      )}
+    </>
+  )
+}
+
+function DayVoting({ view, isHost, offset, act }: { view: DayView; isHost: boolean; offset: number; act: (action: unknown) => void }) {
+  if (view.voting === 'handsUp') {
+    if (!isHost) return <p data-testid="handsup-waiting">Hands up! The host records the result.</p>
+    return (
+      <VoteRecorder
+        players={view.players}
+        onOut={(choice) => act({ type: 'record', choice })}
+        onAbstain={() => act({ type: 'record', choice: 'abstain' })}
+        onTie={(playerIds) => act({ type: 'recordTie', playerIds })}
+      />
+    )
+  }
+  if (view.vote) {
+    return (
+      <RoomVote
+        players={view.players}
+        vote={view.vote}
+        isHost={isHost}
+        offset={offset}
+        onVote={(choice) => act({ type: 'vote', choice })}
+        onClose={() => act({ type: 'closeVote' })}
+      />
+    )
+  }
+  if (!isHost) return <p className={styles.muted} data-testid="vote-waiting">Talk it over. The host starts the vote.</p>
+  return (
+    <button type="button" className={styles.primary} data-testid="vote-start" onClick={() => act({ type: 'startVote' })}>
+      Start the vote
+    </button>
+  )
+}
+
+function verdictLines(view: VerdictView): string[] {
+  const name = (id: number) => view.players[id].name
+  if (view.out === null) return ['The village abstained. Nobody is out.']
+  const lines = view.tie ? [describeTie(view.players, view.tie, view.out, view.tieVotes ?? undefined)] : []
+  if (view.princeSurvived) return [...lines, `${name(view.out)} is the Prince and survives the vote.`]
+  const out = `${name(view.out)} is voted out.`
+  return [...lines, view.role ? `${out} They were the ${ROLES[view.role].name}.` : out]
+}
+
+function RoomVerdict({ view, isHost, onContinue }: { view: VerdictView; isHost: boolean; onContinue: () => void }) {
+  const offset = useServerOffset(view.now)
+  return (
+    <>
+      <ul className={styles.info} data-testid="verdict">
+        {verdictLines(view).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {view.totals && view.totals.length > 0 && (
+        <p className={styles.muted} data-testid="verdict-totals">
+          {view.totals.map((total) => `${choiceName(view.players, total.choice)}: ${total.votes}`).join(' · ')}
+        </p>
+      )}
+      {isHost ? (
+        <>
+          <button type="button" className={styles.primary} data-testid="verdict-continue" onClick={onContinue}>
+            Continue
+          </button>
+          <Countdown until={view.autoAt} offset={offset} testId="verdict-auto">
+            {(left) => `Moving on by itself in ${left}.`}
+          </Countdown>
+        </>
+      ) : (
+        <Countdown until={view.autoAt} offset={offset} testId="verdict-waiting">
+          {(left) => `Waiting for the host. Moving on in ${left}.`}
+        </Countdown>
+      )}
+    </>
+  )
+}
+
+function RoomDay({ view, isHost, onTimer, act }: { view: DayView; isHost: boolean; onTimer: (op: TimerOp) => void; act: (action: unknown) => void }) {
   const offset = useServerOffset(view.now)
   const now = useNow() + offset
   const running = view.timer.endsAt !== null
@@ -277,9 +409,7 @@ function RoomDay({ view, isHost, onTimer }: { view: DayView; isHost: boolean; on
       <p>
         Eliminations today: <span data-testid="eliminations-left">{view.eliminationsLeft}</span>
       </p>
-      <p className={styles.muted} data-testid="day-next">
-        Talk it over. Voting comes in the next update.
-      </p>
+      <DayVoting view={view} isHost={isHost} offset={offset} act={act} />
     </>
   )
 }
@@ -294,6 +424,7 @@ function titleOf(view: WerewolfView | null): string | null {
   if (!view || view.stage === 'deal') return 'Your role'
   if (view.stage === 'night') return 'Night'
   if (view.stage === 'day') return `Day ${view.day}`
+  if (view.stage === 'verdict') return 'The vote'
   return null
 }
 
@@ -317,12 +448,14 @@ export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps
       case 'morning':
       case 'hunter':
       case 'day':
+      case 'verdict':
         return (
           <>
             {view.alive === false && <DeadBanner />}
             {view.stage === 'morning' && <RoomMorning view={view} isHost={isHost} onContinue={() => controls.act({ type: 'continue' })} />}
             {view.stage === 'hunter' && <RoomHunter key={view.hunterId} view={view} onShoot={(targetId) => controls.act({ type: 'shoot', targetId })} />}
-            {view.stage === 'day' && <RoomDay view={view} isHost={isHost} onTimer={(op) => controls.act({ type: 'timer', op })} />}
+            {view.stage === 'day' && <RoomDay view={view} isHost={isHost} onTimer={(op) => controls.act({ type: 'timer', op })} act={controls.act} />}
+            {view.stage === 'verdict' && <RoomVerdict view={view} isHost={isHost} onContinue={() => controls.act({ type: 'continue' })} />}
             {view.alive && view.role && <PeekRole role={view.role} />}
           </>
         )

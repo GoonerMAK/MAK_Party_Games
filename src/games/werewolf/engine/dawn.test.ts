@@ -521,3 +521,37 @@ describe('hunter', () => {
     expect(game.result().winner).toBe('village')
   })
 })
+
+describe('tie-break', () => {
+  const tieDeck: RoleId[] = ['werewolf', 'seer', V, V, V, V]
+
+  function dayOne(seed: number): Game {
+    const game = Game.cards(tieDeck, { seed })
+    game.playNight([[0, kill(5)]])
+    game.cont()
+    return game
+  }
+
+  it('picks one tied player with the seed, logs it and votes them out', () => {
+    const picks = new Set<number>()
+    for (let seed = 1; seed <= 40; seed++) {
+      const game = dayOne(seed)
+      game.do({ type: 'voteTie', playerIds: [3, 2], now: game.now })
+      const entry = game.state.log.find((e) => e.kind === 'tieBreak')
+      expect(entry).toMatchObject({ kind: 'tieBreak', day: 1, playerIds: [2, 3] })
+      const picked = entry?.kind === 'tieBreak' ? entry.picked : -1
+      expect(game.state.players[picked].alive).toBe(false)
+      picks.add(picked)
+      const again = dayOne(seed)
+      again.do({ type: 'voteTie', playerIds: [3, 2], now: again.now })
+      expect(again.state.log).toEqual(game.state.log)
+    }
+    expect([...picks].sort()).toEqual([2, 3])
+  })
+
+  it('needs at least two living players', () => {
+    const game = dayOne(1)
+    expect(game.try({ type: 'voteTie', playerIds: [2], now: game.now })).toEqual({ ok: false, error: 'invalidTarget' })
+    expect(game.try({ type: 'voteTie', playerIds: [2, 5], now: game.now })).toEqual({ ok: false, error: 'invalidTarget' })
+  })
+})

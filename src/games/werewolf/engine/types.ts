@@ -176,6 +176,7 @@ export type LogEntry =
   | { kind: 'saved'; night: number; playerId: PlayerId; by: 'bodyguard' | 'priest' | 'witch' }
   | { kind: 'converted'; night: number; playerId: PlayerId }
   | { kind: 'roleChange'; playerId: PlayerId; from: RoleId; to: RoleId }
+  | { kind: 'tieBreak'; day: number; playerIds: PlayerId[]; picked: PlayerId }
 
 export type GameState = {
   version: 1
@@ -198,6 +199,7 @@ export type GameAction =
   | { type: 'continue'; now: number }
   | { type: 'hunterShoot'; targetId: PlayerId | null; now: number }
   | { type: 'voteOut'; playerId: PlayerId | null; now: number }
+  | { type: 'voteTie'; playerIds: PlayerId[]; now: number }
 
 export type ActionError =
   | 'wrongPhase'

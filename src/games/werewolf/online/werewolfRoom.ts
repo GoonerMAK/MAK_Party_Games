@@ -23,6 +23,8 @@ import type {
 } from '../engine/types'
 import { advance, liveTurn, nextWake, parseTurnInput, startRound, submit, submitWitch, witchEndsAt, witchOpen, witchTurn } from './nightRound'
 import type { NightRound } from './nightRound'
+import { canVote, cast, choicesFor, decide, openVote, totals, voteKey } from './dayVote'
+import type { Ballot, Decision, Total, VoteRound } from './dayVote'
 
 export type Voting = 'phones' | 'handsUp'
 
@@ -31,6 +33,7 @@ export const NIGHT_TIMER_SECONDS = { min: 30, max: 300, initial: 90 }
 export const MORNING_AUTO_MS = 15_000
 export const HUNTER_MS = 30_000
 export const TIMER_STEP_MS = 60_000
+export const VERDICT_MS = 15_000
 const TIMER_OPS = ['pause', 'resume', 'add', 'remove'] as const
 const MAX_DECK = 20
 
@@ -56,12 +59,23 @@ export type WerewolfMatch = {
   clock: { key: string; endsAt: number } | null
   dayTimer: DayTimer | null
   shots: HunterShot[]
+  vote: VoteRound | null
+  verdict: Verdict | null
 }
 
 export type DayTimer = { day: number; endsAt: number | null; leftMs: number }
 export type HunterShot = { hunterId: PlayerId; deaths: (ShownDeath & { shot: boolean })[] }
 export type TimerOp = (typeof TIMER_OPS)[number]
 export type PublicNews = ShownNews
+export type Verdict = {
+  out: PlayerId | null
+  role: RoleId | null
+  tie: PlayerId[] | null
+  tieVotes: number | null
+  totals: Total[] | null
+  princeSurvived: boolean
+  endsAt: number
+}
 
 export type WerewolfAction =
   | { type: 'seen' }
@@ -70,6 +84,11 @@ export type WerewolfAction =
   | { type: 'continue' }
   | { type: 'shoot'; targetId: PlayerId }
   | { type: 'timer'; op: TimerOp }
+  | { type: 'startVote' }
+  | { type: 'vote'; choice: Ballot }
+  | { type: 'closeVote' }
+  | { type: 'record'; choice: Ballot }
+  | { type: 'recordTie'; playerIds: PlayerId[] }
 
 export type NightPlayer = { id: PlayerId; name: string; alive: boolean }
 
@@ -103,7 +122,20 @@ export type DayView = Onlooker & {
   sentAway: PlayerId | null
   silenced: PlayerId | null
   shots: HunterShot[]
+  voting: Voting
+  vote: VoteView | null
 }
+
+export type VoteView = {
+  ballots: { playerId: PlayerId; choice: Ballot | null }[]
+  closesAt: number | null
+  mine: Ballot | null
+  canVote: boolean
+  abstain: boolean
+  players: boolean
+}
+
+export type VerdictView = Onlooker & { stage: 'verdict' } & Omit<Verdict, 'endsAt'> & { autoAt: number }
 
 export type OverView = { stage: 'over'; result: GameResult; players: Player[]; log: LogEntry[]; readAloud: boolean }
 
@@ -114,6 +146,7 @@ export type WerewolfView =
   | MorningView
   | HunterView
   | DayView
+  | VerdictView
   | OverView
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
@@ -126,6 +159,10 @@ function isPlayerId(value: unknown): value is PlayerId {
 
 function isTimerOp(value: unknown): value is TimerOp {
   return TIMER_OPS.some((op) => op === value)
+}
+
+function isBallot(value: unknown): value is Ballot {
+  return value === 'abstain' || isPlayerId(value)
 }
 
 function isRoleId(value: unknown): value is RoleId {
@@ -199,6 +236,8 @@ function start(draft: WerewolfDraft, seats: Seat[], seed: number): WerewolfMatch
     clock: null,
     dayTimer: null,
     shots: [],
+    vote: null,
+    verdict: null,
   }
 }
 
@@ -214,6 +253,9 @@ function parseAction(value: unknown): WerewolfAction | null {
   if (raw.type === 'continue') return { type: 'continue' }
   if (raw.type === 'shoot' && isPlayerId(raw.targetId)) return { type: 'shoot', targetId: raw.targetId }
   if (raw.type === 'timer' && isTimerOp(raw.op)) return { type: 'timer', op: raw.op }
+  if (raw.type === 'startVote' || raw.type === 'closeVote') return { type: raw.type }
+  if ((raw.type === 'vote' || raw.type === 'record') && isBallot(raw.choice)) return { type: raw.type, choice: raw.choice }
+  if (raw.type === 'recordTie' && Array.isArray(raw.playerIds) && raw.playerIds.every(isPlayerId)) return { type: 'recordTie', playerIds: raw.playerIds }
   return null
 }
 
@@ -294,9 +336,58 @@ function withDayTimer(match: WerewolfMatch, now: number): WerewolfMatch {
   return { ...match, dayTimer: { day: phase.day, endsAt: now + leftMs, leftMs } }
 }
 
-function settle(match: WerewolfMatch, now: number): WerewolfMatch {
+function withVote(match: WerewolfMatch): WerewolfMatch {
+  if (!match.vote || match.vote.key === voteKey(match.game)) return match
+  return { ...match, vote: null }
+}
+
+function settleFlow(match: WerewolfMatch, now: number): WerewolfMatch {
   const timed = withClock(expire(withClock(settleNight(match, now), now), now), now)
-  return withNight(withDayTimer(timed, now), now)
+  return withVote(withNight(withDayTimer(timed, now), now))
+}
+
+function resolve(match: WerewolfMatch, decision: Decision, counted: Total[] | null, now: number): WerewolfMatch | null {
+  const action: GameAction =
+    decision.kind === 'tie'
+      ? { type: 'voteTie', playerIds: decision.playerIds, now }
+      : { type: 'voteOut', playerId: decision.kind === 'out' ? decision.playerId : null, now }
+  const next = applyGame(match, action)
+  if (!next) return null
+  const added = next.game.log.slice(match.game.log.length)
+  const tie = added.find((entry) => entry.kind === 'tieBreak')
+  const out = decision.kind === 'out' ? decision.playerId : tie?.kind === 'tieBreak' ? tie.picked : null
+  const death = added.find((entry) => entry.kind === 'death' && entry.death.playerId === out)
+  const tied = decision.kind === 'tie' ? decision.playerIds : null
+  return {
+    ...next,
+    vote: null,
+    verdict: {
+      out,
+      role: death?.kind === 'death' ? death.death.role : null,
+      tie: tied,
+      tieVotes: tied && counted ? (counted.find((total) => total.choice === tied[0])?.votes ?? null) : null,
+      totals: counted,
+      princeSurvived: next.game.phase.kind === 'princeSaved',
+      endsAt: now + VERDICT_MS,
+    },
+  }
+}
+
+function conclude(match: WerewolfMatch, now: number): WerewolfMatch | null {
+  if (!match.vote || match.game.phase.kind !== 'day') return null
+  const counted = totals(match.game, match.vote)
+  return resolve(match, decide(counted), counted, now)
+}
+
+function endVerdict(match: WerewolfMatch, now: number): WerewolfMatch {
+  const cleared = { ...match, verdict: null }
+  return cleared.game.phase.kind === 'princeSaved' ? (applyGame(cleared, { type: 'continue', now }) ?? cleared) : cleared
+}
+
+function settle(match: WerewolfMatch, now: number): WerewolfMatch {
+  const due = match.vote && match.vote.closesAt !== null && now >= match.vote.closesAt ? (conclude(match, now) ?? match) : match
+  if (!due.verdict) return settleFlow(due, now)
+  return now < due.verdict.endsAt ? due : settleFlow(endVerdict(due, now), now)
 }
 
 function changeTimer(timer: DayTimer, op: TimerOp, now: number): DayTimer | null {
@@ -329,7 +420,33 @@ function nightAct(match: WerewolfMatch, seat: number, input: TurnInput, now: num
   return next ? { ...match, night: next } : null
 }
 
+function dayAct(match: WerewolfMatch, seat: number, isHost: boolean, action: WerewolfAction, now: number): WerewolfMatch | null {
+  const phones = match.voting === 'phones'
+  const key = voteKey(match.game)
+  switch (action.type) {
+    case 'timer': {
+      const timer = isHost && match.dayTimer ? changeTimer(match.dayTimer, action.op, now) : null
+      return timer ? { ...match, dayTimer: timer } : null
+    }
+    case 'startVote':
+      return isHost && phones && !match.vote && key ? { ...match, vote: openVote(match.game, key) } : null
+    case 'vote': {
+      const round = phones && match.vote ? cast(match.game, match.vote, seat, action.choice, now) : null
+      return round ? { ...match, vote: round } : null
+    }
+    case 'closeVote':
+      return isHost && match.vote ? conclude(match, now) : null
+    case 'record':
+      return isHost && !phones ? resolve(match, action.choice === 'abstain' ? { kind: 'abstain' } : { kind: 'out', playerId: action.choice }, null, now) : null
+    case 'recordTie':
+      return isHost && !phones ? resolve(match, { kind: 'tie', playerIds: action.playerIds }, null, now) : null
+    default:
+      return null
+  }
+}
+
 function route(match: WerewolfMatch, seat: number, isHost: boolean, action: WerewolfAction, now: number): WerewolfMatch | null {
+  if (match.verdict) return action.type === 'continue' && isHost ? endVerdict(match, now) : null
   const phase = match.game.phase
   switch (phase.kind) {
     case 'deal':
@@ -340,10 +457,8 @@ function route(match: WerewolfMatch, seat: number, isHost: boolean, action: Were
       return action.type === 'continue' && isHost ? applyGame(match, { type: 'continue', now }) : null
     case 'hunter':
       return action.type === 'shoot' && seat === phase.hunterId ? fire(match, action.targetId, now) : null
-    case 'day': {
-      const timer = action.type === 'timer' && isHost && match.dayTimer ? changeTimer(match.dayTimer, action.op, now) : null
-      return timer ? { ...match, dayTimer: timer } : null
-    }
+    case 'day':
+      return dayAct(match, seat, isHost, action, now)
     default:
       return null
   }
@@ -363,6 +478,8 @@ function tick(match: WerewolfMatch, now: number): WerewolfMatch {
 }
 
 function wake(match: WerewolfMatch, now: number): number | null {
+  if (match.verdict) return match.verdict.endsAt
+  if (match.vote && match.vote.closesAt !== null) return match.vote.closesAt
   const phase = match.game.phase.kind
   if (phase === 'night' && match.night) return nextWake(match.night, now)
   if ((phase === 'morning' || phase === 'hunter') && match.clock) return match.clock.endsAt
@@ -419,6 +536,20 @@ function dayView(match: WerewolfMatch, seat: number, now: number, day: number, e
     sentAway,
     silenced,
     shots: match.shots,
+    voting: match.voting,
+    vote: match.vote ? voteView(match.game, match.vote, seat) : null,
+  }
+}
+
+function voteView(game: GameState, round: VoteRound, seat: number): VoteView {
+  const voter = seat >= 0 && canVote(game, seat)
+  const choices = voter ? choicesFor(game, seat) : { abstain: false, players: false }
+  return {
+    ballots: game.players.filter((player) => canVote(game, player.id)).map((player) => ({ playerId: player.id, choice: round.votes[player.id] })),
+    closesAt: round.closesAt,
+    mine: voter ? round.votes[seat] : null,
+    canVote: voter,
+    ...choices,
   }
 }
 
@@ -427,6 +558,10 @@ function view(match: WerewolfMatch, memberId: MemberId, now: number): WerewolfVi
   const role = seat >= 0 ? match.game.players[seat].role : null
   const game = match.game
   const phase = game.phase
+  if (match.verdict) {
+    const { endsAt, ...verdict } = match.verdict
+    return { ...onlooker(game, seat, now), stage: 'verdict', ...verdict, autoAt: endsAt }
+  }
   switch (phase.kind) {
     case 'night':
       if (match.night) return nightView(match, match.night, seat, now)
