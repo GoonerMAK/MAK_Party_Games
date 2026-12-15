@@ -167,13 +167,27 @@ describe('WerewolfRoomPlay at night', () => {
 
   it('gives the Witch their choice with their own clock', async () => {
     const now = Date.now()
-    const witchTurn = turn({ role: 'witch', lap: 2, allowed: ['witch'], info: [{ kind: 'witchVictims', playerIds: [2] }] })
+    const witchTurn = turn({ role: 'witch', lap: 2, allowed: ['witch'], info: [{ kind: 'witchVictims', playerIds: [2], canHeal: true, canPoison: true }] })
     const c = renderPlay(nightView({ role: 'witch', now, acted: true, witch: { turn: witchTurn, endsAt: now + 30_000 } }))
     expect(screen.getByTestId('witch-clock')).toHaveTextContent('0:30 left to decide')
     expect(screen.getByTestId('turn-info')).toHaveTextContent("Wolves' victims: Cal")
     await userEvent.click(screen.getByTestId('witch-heal'))
     await userEvent.click(screen.getByTestId('confirm-action'))
     expect(c.act).toHaveBeenCalledWith({ type: 'night', input: { kind: 'witch', heal: true, poisonTargetId: null } })
+  })
+
+  it('hides the Witch’s spent potions and a heal with no victims', () => {
+    const now = Date.now()
+    const spent = turn({ role: 'witch', lap: 2, allowed: ['witch'], info: [{ kind: 'witchVictims', playerIds: [2], canHeal: false, canPoison: true }] })
+    renderPlay(nightView({ role: 'witch', now, acted: true, witch: { turn: spent, endsAt: now + 30_000 } }))
+    expect(screen.queryByTestId('witch-heal')).not.toBeInTheDocument()
+    expect(screen.getByTestId('witch-poison')).toBeInTheDocument()
+    cleanup()
+
+    const empty = turn({ role: 'witch', lap: 2, allowed: ['witch'], info: [{ kind: 'witchVictims', playerIds: [], canHeal: true, canPoison: false }] })
+    renderPlay(nightView({ role: 'witch', now, acted: true, witch: { turn: empty, endsAt: now + 30_000 } }))
+    expect(screen.queryByTestId('witch-heal')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('witch-poison')).not.toBeInTheDocument()
   })
 
   it('lets players without a turn watch', () => {

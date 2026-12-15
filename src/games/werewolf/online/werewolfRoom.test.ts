@@ -254,7 +254,7 @@ describe('night on every phone', () => {
 
     const witch = nightOf(match, 'm1', 4000).witch
     expect(witch?.endsAt).toBe(34_000)
-    expect(witch?.turn.info).toEqual([{ kind: 'witchVictims', playerIds: [2] }])
+    expect(witch?.turn.info).toEqual([{ kind: 'witchVictims', playerIds: [2], canHeal: true, canPoison: true }])
     expect(nightOf(match, 'm2', 4000).witch).toBeNull()
 
     match = act(match, 'm1', night({ kind: 'witch', heal: true, poisonTargetId: null }), 5000)
@@ -262,6 +262,32 @@ describe('night on every phone', () => {
     for (const id of ['m2', 'm3', 'm4', 'm5']) match = act(match, id, night({ kind: 'cover', targetId: 0 }), 5000)
     match = tick(match, 15_000)
     expect(deaths(match)).toEqual([])
+  })
+
+  it('gives a slow Witch 30 s from her own first tap', () => {
+    let match = nightWith(['werewolf', 'witch', 'villager', 'villager', 'villager', 'villager'])
+    match = act(match, 'm0', night({ kind: 'wolfKill', targetIds: [2] }), 1000)
+    match = tick(match, 4000)
+    match = act(match, 'm1', night({ kind: 'cover', targetId: 0 }), 40_000)
+    expect(nightOf(match, 'm1', 40_000).witch?.endsAt).toBe(70_000)
+    match = act(match, 'm1', night({ kind: 'witch', heal: true, poisonTargetId: null }), 69_000)
+    expect(nightOf(match, 'm1', 69_000).witch).toBeNull()
+  })
+
+  it('refuses a Witch heal when the wolves picked nobody', () => {
+    let match = nightWith(['werewolf', 'witch', 'villager', 'villager', 'villager', 'villager'])
+    match = act(match, 'm1', night({ kind: 'cover', targetId: 0 }), 1000)
+    match = tick(match, 90_000)
+    expect(nightOf(match, 'm1', 90_000).witch?.turn.info).toEqual([{ kind: 'witchVictims', playerIds: [], canHeal: true, canPoison: true }])
+    expect(tryAct(match, 'm1', night({ kind: 'witch', heal: true, poisonTargetId: null }), 91_000)).toEqual({ ok: false })
+  })
+
+  it('stores a wolf note trimmed and refuses one that is too long', () => {
+    const padded = night({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x' + ' '.repeat(1_000_000) } })
+    const match = act(nightWith(CLASSIC), 'm0', padded, 1000)
+    expect(match.night?.inputs[0]).toEqual({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x' } })
+    const long = night({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x'.repeat(141) } })
+    expect(tryAct(nightWith(CLASSIC), 'm0', long, 1000)).toEqual({ ok: false })
   })
 
   it('shows watchers the night with no role and no turn', () => {

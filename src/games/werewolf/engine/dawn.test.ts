@@ -181,7 +181,7 @@ describe('effects on wolf targets', () => {
   it('witch victims are listed before bodyguard protection', () => {
     const game = Game.cards(['werewolf', 'werewolf', 'witch', 'cursed', 'toughGuy', 'bodyguard', V, V])
     const view = game.until(2, { lap: 2, acts: [['pack', kill(3)], [5, guard(3)]] })
-    expect(view.info).toContainEqual({ kind: 'witchVictims', playerIds: [3] })
+    expect(view.info).toContainEqual({ kind: 'witchVictims', playerIds: [3], canHeal: true, canPoison: true })
   })
 
   it('Tough Guy survives the attack and dies at the end of the next night', () => {
@@ -462,6 +462,31 @@ describe('hunter', () => {
     game.do({ type: 'hunterShoot', targetId: null, now: game.now })
     expect(game.deaths()).toEqual([[1, 'wolves']])
     expect(game.state.phase).toMatchObject({ kind: 'day', eliminationsLeft: 1 })
+  })
+
+  it('a Hunter voted out shoots before the win check, so the village can still win', () => {
+    const game = Game.cards(['werewolf', 'hunter', V, V, V, V])
+    game.playNight([[0, kill(2)]])
+    game.cont()
+    game.vote(3)
+    game.playNight([[0, kill(4)]])
+    game.cont()
+    game.vote(1)
+    expect(game.state.phase).toEqual({ kind: 'hunter', hunterId: 1, then: 'afterVote' })
+    game.shoot(0)
+    expect(game.result()).toMatchObject({ winner: 'village' })
+  })
+
+  it('a Hunter killed at night shoots before the win check', () => {
+    const game = Game.cards(['werewolf', 'hunter', V, V, V])
+    game.playNight([[0, kill(2)]])
+    game.cont()
+    game.vote(3)
+    game.playNight([[0, kill(1)]])
+    expect(game.state.phase.kind).toBe('morning')
+    game.cont()
+    game.shoot(0)
+    expect(game.result()).toMatchObject({ winner: 'village' })
   })
 
   it('a hunter shot on a lover takes the partner along', () => {

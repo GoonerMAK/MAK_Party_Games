@@ -35,6 +35,11 @@ Werewolf rules vary between editions. These are the choices made here:
 - The Witch sees every wolf victim before any protection, and one heal saves all of them.
 - Bodyguard protection is applied before the Priest's blessing, and the blessing only gets used up when it actually saves someone.
 - A Hunter is always revealed on death, even when roles are hidden.
+- A dying Hunter shoots before the win check, so his shot can still save the village.
+- The Ghost keeps its turn after death even when roles are revealed, otherwise the role would do nothing.
+- Once every living player has been silenced, the Spellcaster taps for cover instead, so the night can't get stuck.
+- The Witch can't heal on a night with no victims, so the heal isn't wasted.
+- A deck needs fewer wolves than everyone else, otherwise the wolves win before anyone plays.
 - The Old Man dies after (starting pack size + 1) nights.
 - Voting out the Prince still uses up an elimination.
 - The Doppelgänger joins the team of the role it copies. If it never copies a role, it can't win.
@@ -67,6 +72,7 @@ Werewolf rules vary between editions. These are the choices made here:
 - A night timer skips anyone still acting, so one idle or offline phone can't stall the game.
 - Wolves lock by agreeing, not with a button, because someone always forgets to press it.
 - The Witch gets extra time after the wolves, and the clock includes it whenever a Witch is in the deck, so the clock never shows when the wolves finished.
+- The Witch's extra time starts once both the wolves are done and she has made her first tap, so a slow Witch doesn't lose her potions without seeing them.
 - Secret chats (wolves, lovers) are night only: at night every phone is busy, by day typing at the table would expose a team.
 
 ### Werewolf day in a room

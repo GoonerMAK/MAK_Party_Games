@@ -11,6 +11,10 @@ export function describeError(error: DeckError): string {
       return `At most ${error.max} ${ROLES[error.role].name} (have ${error.actual}).`
     case 'noWolves':
       return 'Add at least one Werewolf, Wolf Cub or Lone Wolf.'
+    case 'tooManyWolves':
+      return `Wolves must be fewer than everyone else (${error.wolves} wolves, ${error.others} others).`
+    case 'badSetting':
+      return `${error.setting === 'minTurnSeconds' ? 'Minimum turn' : 'Day timer'} must be a whole number from ${error.min} to ${error.max} seconds.`
     case 'duplicateName':
       return `Name "${error.name}" is used twice.`
     case 'emptyName':

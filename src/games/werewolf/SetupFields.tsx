@@ -1,4 +1,4 @@
-import { balanceScore } from './engine/engine'
+import { balanceScore, DAY_TIMER_SECONDS, MIN_TURN_SECONDS } from './engine/engine'
 import { QUICK_PICKS, ROLE_IDS, ROLES } from './engine/roles'
 import type { DealMode, RoleId, Settings } from './engine/types'
 import styles from './Werewolf.module.css'
@@ -115,8 +115,8 @@ export function SetupFields({ deck, settings, dealMode, readOnly = false, showMi
           Minimum turn (s)
           <input
             type="number"
-            min={1}
-            max={60}
+            min={MIN_TURN_SECONDS.min}
+            max={MIN_TURN_SECONDS.max}
             disabled={readOnly}
             data-testid="setting-min-turn"
             value={settings.minTurnSeconds}
@@ -128,8 +128,8 @@ export function SetupFields({ deck, settings, dealMode, readOnly = false, showMi
         Day timer (s)
         <input
           type="number"
-          min={30}
-          max={1800}
+          min={DAY_TIMER_SECONDS.min}
+          max={DAY_TIMER_SECONDS.max}
           disabled={readOnly}
           data-testid="setting-day-timer"
           value={settings.dayTimerSeconds}
