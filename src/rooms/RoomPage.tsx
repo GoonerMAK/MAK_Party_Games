@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { games } from '../games/registry'
 import type { GameInfo } from '../games/registry'
@@ -9,6 +9,7 @@ import type { MemberId, PublicRoom, RoomError } from './protocol'
 import { ROOM_SCREENS } from './roomScreens'
 import { useRoom } from './useRoom'
 import type { RoomIntent } from './useRoom'
+import { showToast } from '../ui/toastStore'
 import styles from './Room.module.css'
 
 const ERROR_TEXT: Record<RoomError, string> = {
@@ -56,6 +57,12 @@ function RoomSession({ game, code, intent }: { game: GameInfo; code: string; int
   const { view, joinAs, reorder, remove, takeHost, controls } = useRoom(code, game.id, intent, retryWithNewCode)
   const screens = ROOM_SCREENS[game.id]
   const link = `${location.origin}${roomPath(game.id, code)}`
+  const actionError = view.status === 'joined' ? view.error : undefined
+  const errorId = view.status === 'joined' ? view.errorId : undefined
+
+  useEffect(() => {
+    if (actionError && errorId) showToast(ERROR_TEXT[actionError], 'error')
+  }, [actionError, errorId])
 
   function content() {
     switch (view.status) {
@@ -89,11 +96,6 @@ function RoomSession({ game, code, intent }: { game: GameInfo; code: string; int
       case 'joined':
         return (
           <>
-            {view.error && (
-              <p className={styles.error} role="alert">
-                {ERROR_TEXT[view.error]}
-              </p>
-            )}
             <HostAway room={view.room} you={view.you} onTake={takeHost} />
             {view.room.phase === 'lobby' ? (
               <>

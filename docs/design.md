@@ -6,6 +6,12 @@ Why the code is the way it is. The code and tests say what it does.
 
 - Adding a game means adding one registry entry; the Home page never changes.
 
+## Look and feel
+
+- Tailwind and lucide icons only, no component libraries, so phones stay fast while matching the Expenditure app's look.
+- Colours follow the game: night screens are dark and day screens light, on every phone at once, so the table feels night fall. Outside a game, the phone's own setting wins.
+- Amber marks the main action and red only means danger, so red always reads as bad news.
+
 ## Werewolf engine
 
 - Pure: no clock, randomness or DOM, so the same seed and actions replay the same game and whole games can be tested.

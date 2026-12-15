@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Share2, X } from 'lucide-react'
+import { showToast } from '../ui/toastStore'
 import type { MemberId, PublicRoom } from './protocol'
 import { QrCode } from './QrCode'
 import { SeatList } from './SeatList'
@@ -13,7 +14,6 @@ type Props = {
 }
 
 export function Lobby({ room, you, link, onReorder, onRemove }: Props) {
-  const [copied, setCopied] = useState(false)
   const isHost = room.hostId === you
   const host = room.players.find((player) => player.id === room.hostId)
 
@@ -23,7 +23,7 @@ export function Lobby({ room, you, link, onReorder, onRemove }: Props) {
       return
     }
     await navigator.clipboard?.writeText(link)
-    setCopied(true)
+    showToast('Link copied. Send it to your friends.')
   }
 
   return (
@@ -37,13 +37,14 @@ export function Lobby({ room, you, link, onReorder, onRemove }: Props) {
         <a className={styles.link} href={link} data-testid="room-link">
           {link}
         </a>
-        <button type="button" onClick={share} data-testid="room-share">
-          {copied ? 'Link copied' : 'Share link'}
+        <button type="button" className={styles.primary} onClick={share} data-testid="room-share">
+          <Share2 className="size-4" aria-hidden />
+          Share link
         </button>
       </div>
 
       <h2>Players ({room.players.length})</h2>
-      {isHost && <p className={styles.muted}>Drag ≡ to change seats.</p>}
+      {isHost && <p className={styles.muted}>Drag the handle to change seats. Seat order is the turn order.</p>}
       <SeatList
         players={room.players}
         hostId={room.hostId}
@@ -61,8 +62,15 @@ export function Lobby({ room, you, link, onReorder, onRemove }: Props) {
               <li key={watcher.id} data-testid={`lobby-watcher-${watcher.id}`}>
                 {watcher.name}
                 {isHost && (
-                  <button type="button" onClick={() => onRemove(watcher.id)} data-testid={`lobby-remove-${watcher.id}`}>
-                    Remove
+                  <button
+                    type="button"
+                    className={`${styles.remove} ml-auto`}
+                    aria-label={`Remove ${watcher.name}`}
+                    title={`Remove ${watcher.name}`}
+                    onClick={() => onRemove(watcher.id)}
+                    data-testid={`lobby-remove-${watcher.id}`}
+                  >
+                    <X className="size-5" aria-hidden />
                   </button>
                 )}
               </li>
