@@ -6,7 +6,7 @@
 | Game list (one entry per game card) | `src/games/registry.ts` |
 | Routes (incl. `/:game/room/:code`) | `src/App.tsx` |
 | Home page | `src/pages/Home/` |
-| Shared UI: design tokens (`src/index.css`), night/day theme, pop-up messages | `src/ui/` |
+| Shared UI: design tokens (`src/index.css`), night/day theme, pop-up messages, vibration | `src/ui/` |
 | Werewolf screens | `src/games/werewolf/` |
 | Werewolf rules engine (pure TS) | `src/games/werewolf/engine/` |
 | Design notes (why, house rules) | `docs/design.md` |

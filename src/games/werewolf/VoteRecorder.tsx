@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PlayerId } from './engine/types'
+import { buzz } from '../../ui/haptics'
 import styles from './Werewolf.module.css'
 
 type VoteRecorderProps = {
@@ -16,6 +17,11 @@ export function VoteRecorder({ players, onOut, onAbstain, onTie }: VoteRecorderP
   function toggle(id: PlayerId) {
     if (!tie) return setSelected([id])
     setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
+  }
+
+  function record(send: () => void) {
+    buzz('confirm')
+    send()
   }
 
   function switchMode(next: boolean) {
@@ -44,7 +50,13 @@ export function VoteRecorder({ players, onOut, onAbstain, onTie }: VoteRecorderP
       </div>
       {tie ? (
         <div className={styles.row}>
-          <button type="button" className={styles.primary} data-testid="vote-tie-confirm" disabled={selected.length < 2} onClick={() => onTie(selected)}>
+          <button
+            type="button"
+            className={styles.primary}
+            data-testid="vote-tie-confirm"
+            disabled={selected.length < 2}
+            onClick={() => record(() => onTie(selected))}
+          >
             Pick one at random
           </button>
           <button type="button" data-testid="vote-tie-cancel" onClick={() => switchMode(false)}>
@@ -53,10 +65,16 @@ export function VoteRecorder({ players, onOut, onAbstain, onTie }: VoteRecorderP
         </div>
       ) : (
         <div className={styles.row}>
-          <button type="button" className={styles.primary} data-testid="vote-confirm" disabled={selected.length !== 1} onClick={() => onOut(selected[0])}>
+          <button
+            type="button"
+            className={styles.primary}
+            data-testid="vote-confirm"
+            disabled={selected.length !== 1}
+            onClick={() => record(() => onOut(selected[0]))}
+          >
             Vote out
           </button>
-          <button type="button" data-testid="vote-abstain" onClick={onAbstain}>
+          <button type="button" data-testid="vote-abstain" onClick={() => record(onAbstain)}>
             Abstain
           </button>
           <button type="button" data-testid="vote-tie" onClick={() => switchMode(true)}>

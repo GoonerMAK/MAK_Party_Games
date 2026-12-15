@@ -11,7 +11,7 @@ export function Toaster() {
           key={toast.id}
           role={toast.tone === 'error' ? 'alert' : 'status'}
           data-testid="toast"
-          className="card pointer-events-auto flex w-full max-w-sm items-center gap-3 px-4 py-3 text-sm font-medium"
+          className="card toast-in pointer-events-auto flex w-full max-w-sm items-center gap-3 px-4 py-3 text-sm font-medium"
         >
           {toast.tone === 'error' ? <CircleAlert className="size-5 shrink-0 text-danger" aria-hidden /> : <Info className="size-5 shrink-0 text-accent-strong" aria-hidden />}
           <span className="flex-1">{toast.text}</span>

@@ -102,6 +102,26 @@ test.describe('werewolf', () => {
     await expect(page.getByTestId('tie-notice')).toHaveCount(0)
   })
 
+  test('screens slide in, taps vibrate, and nothing animates when the phone asks for reduced motion', async ({ page }) => {
+    await page.addInitScript(() => {
+      const buzzes: unknown[] = []
+      Object.assign(globalThis, { buzzes })
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (pattern: unknown) => buzzes.push(pattern) })
+    })
+    await openFresh(page)
+    const setup = page.getByTestId('setup-screen')
+    expect(await setup.evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).animationDuration)).toBe('0.24s')
+
+    await setUpCardsGame(page, 'classic')
+    await drawCards(page, CLASSIC)
+    await nightTurn(page, 0, [4])
+    expect(await page.evaluate(() => (globalThis as unknown as { buzzes: unknown[] }).buzzes)).toContain(20)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openGate(page, 1)
+    expect(await page.getByTestId('night-turn').evaluate((el) => el.ownerDocument.defaultView?.getComputedStyle(el).animationDuration)).toBe('0s')
+  })
+
   test('wolves win when they match the village', async ({ page }) => {
     await openFresh(page)
     await setUpCardsGame(page, 'twoWolves')
