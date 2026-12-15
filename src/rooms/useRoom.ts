@@ -99,6 +99,7 @@ export function useRoom(code: string, game: string, intent: RoomIntent, onCodeTa
   const start = useCallback(() => send({ type: 'start' }), [send])
   const act = useCallback((action: unknown) => send({ type: 'act', action }), [send])
   const end = useCallback(() => send({ type: 'end' }), [send])
+  const takeHost = useCallback(() => send({ type: 'takeHost' }), [send])
 
-  return { view, joinAs, reorder, remove, controls: { setup, start, act, end } }
+  return { view, joinAs, reorder, remove, takeHost, controls: { setup, start, act, end } }
 }

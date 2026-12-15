@@ -4,7 +4,7 @@ import { isRoomCode } from '../src/rooms/code'
 import { ROOM_GAMES } from '../src/rooms/games'
 import { parseClientMessage } from '../src/rooms/protocol'
 import type { ClientMessage, MemberId, RoomError, ServerMessage } from '../src/rooms/protocol'
-import { beginGame, createRoom, endGame, join, remove, reorder, setDraft, toPublic } from '../src/rooms/room'
+import { beginGame, createRoom, endGame, hostLeft, hostReturned, join, remove, reorder, setDraft, takeHost, takeoverAt, toPublic } from '../src/rooms/room'
 import type { JoinResult, Room, RoomResult } from '../src/rooms/room'
 
 const EMPTY_ROOM_LIFETIME_MS = 30 * 60 * 1000
@@ -34,7 +34,7 @@ export class RoomServer extends Server<Env> {
 
   async onStart() {
     const stored = await this.ctx.storage.get<Room>('room')
-    this.room = stored ? { ...stored, draft: stored.draft ?? ROOM_GAMES[stored.game]?.initialDraft() ?? null, match: stored.match ?? null } : null
+    this.room = stored ? { ...stored, hostAwaySince: stored.hostAwaySince ?? null, draft: stored.draft ?? ROOM_GAMES[stored.game]?.initialDraft() ?? null, match: stored.match ?? null } : null
     this.expiresAt = (await this.ctx.storage.get<number>('expiresAt')) ?? null
   }
 
@@ -58,11 +58,11 @@ export class RoomServer extends Server<Env> {
     await this.schedule()
   }
 
-  async onClose(connection: Connection) {
+  async onClose(connection: Connection<ConnectionSeat>) {
     await this.leave(connection)
   }
 
-  async onError(connection: Connection) {
+  async onError(connection: Connection<ConnectionSeat>) {
     await this.leave(connection)
   }
 
@@ -76,14 +76,16 @@ export class RoomServer extends Server<Env> {
     }
     const room = this.room
     if (room && room.phase === 'playing') await this.save({ ...room, match: ROOM_GAMES[room.game].tick(room.match, now) })
+    else this.broadcastRoom()
     await this.schedule()
   }
 
-  private async schedule() {
+  private async schedule(closingId?: string) {
     const room = this.room
     const now = Date.now()
     const wake = room && room.phase === 'playing' ? ROOM_GAMES[room.game].wake(room.match, now) : null
-    const times = [wake, this.expiresAt].filter((time): time is number => time !== null)
+    const takeover = room ? takeoverAt(room, this.onlineIds(closingId)) : null
+    const times = [wake, takeover !== null && takeover > now ? takeover : null, this.expiresAt].filter((time): time is number => time !== null)
     if (times.length === 0) return this.ctx.storage.deleteAlarm()
     await this.ctx.storage.setAlarm(Math.min(...times))
   }
@@ -111,11 +113,18 @@ export class RoomServer extends Server<Env> {
       }
       case 'end':
         return endGame(room, actorId)
+      case 'takeHost':
+        return takeHost(room, actorId, this.onlineIds(), Date.now())
     }
   }
 
-  private async leave(connection: Connection) {
+  private async leave(connection: Connection<ConnectionSeat>) {
     const remaining = [...this.getConnections()].filter((other) => other.id !== connection.id)
+    const room = this.room
+    if (room && connection.state?.memberId === room.hostId && !this.onlineIds(connection.id).has(room.hostId)) {
+      this.room = hostLeft(room, Date.now())
+      await this.ctx.storage.put('room', this.room)
+    }
     if (remaining.length === 0) {
       this.expiresAt = Date.now() + EMPTY_ROOM_LIFETIME_MS
       await this.ctx.storage.put('expiresAt', this.expiresAt)
@@ -123,13 +132,14 @@ export class RoomServer extends Server<Env> {
       return
     }
     this.broadcastRoom(connection.id)
+    await this.schedule(connection.id)
   }
 
   private async hello(connection: Connection<ConnectionSeat>, hello: Hello) {
     const result = this.admit(hello)
     if (!result.ok) return sendError(connection, result.error)
     connection.setState({ memberId: result.memberId })
-    await this.save(result.room)
+    await this.save(result.memberId === result.room.hostId ? hostReturned(result.room) : result.room)
     await this.schedule()
   }
 
@@ -175,8 +185,8 @@ export class RoomServer extends Server<Env> {
     if (!this.room) return
     const room = this.room
     const game = ROOM_GAMES[room.game]
-    const publicRoom = toPublic(room, this.onlineIds(closingId))
     const now = Date.now()
+    const publicRoom = toPublic(room, this.onlineIds(closingId), now)
     for (const connection of this.seated(closingId)) {
       const you = connection.state!.memberId
       send(connection, { type: 'room', room: publicRoom, you, match: room.match === null ? null : game.view(room.match, you, now) })

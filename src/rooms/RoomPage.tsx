@@ -5,7 +5,7 @@ import type { GameInfo } from '../games/registry'
 import { isRoomCode, newRoomCode, roomPath } from './code'
 import { Lobby } from './Lobby'
 import { NameForm } from './NameForm'
-import type { RoomError } from './protocol'
+import type { MemberId, PublicRoom, RoomError } from './protocol'
 import { ROOM_SCREENS } from './roomScreens'
 import { useRoom } from './useRoom'
 import type { RoomIntent } from './useRoom'
@@ -29,12 +29,31 @@ const ERROR_TEXT: Record<RoomError, string> = {
   badSetup: 'That setup isn’t valid.',
   cannotStart: 'The deck doesn’t fit the room yet.',
   badAction: 'That can’t be done right now.',
+  cannotTakeHost: 'Someone else became host first, or the host is back.',
+}
+
+function HostAway({ room, you, onTake }: { room: PublicRoom; you: MemberId; onTake: () => void }) {
+  if (!room.hostAway || room.hostId === you) return null
+  const host = [...room.players, ...room.watchers].find((member) => member.id === room.hostId)
+  const seated = room.players.some((player) => player.id === you)
+  return (
+    <div className={styles.notice} data-testid="host-away">
+      <p>{host ? `${host.name}’s phone is away.` : 'The host’s phone is away.'} The game carries on, but only the host can move some steps.</p>
+      {room.canTakeHost && seated ? (
+        <button type="button" className={styles.primary} data-testid="take-host" onClick={onTake}>
+          Become host
+        </button>
+      ) : (
+        <p className={styles.muted}>{seated ? 'If they don’t come back within 30 seconds, you can take over.' : 'A player can take over soon.'}</p>
+      )}
+    </div>
+  )
 }
 
 function RoomSession({ game, code, intent }: { game: GameInfo; code: string; intent: RoomIntent }) {
   const navigate = useNavigate()
   const retryWithNewCode = useCallback(() => navigate(roomPath(game.id, newRoomCode()), { replace: true, state: intent }), [navigate, game.id, intent])
-  const { view, joinAs, reorder, remove, controls } = useRoom(code, game.id, intent, retryWithNewCode)
+  const { view, joinAs, reorder, remove, takeHost, controls } = useRoom(code, game.id, intent, retryWithNewCode)
   const screens = ROOM_SCREENS[game.id]
   const link = `${location.origin}${roomPath(game.id, code)}`
 
@@ -75,6 +94,7 @@ function RoomSession({ game, code, intent }: { game: GameInfo; code: string; int
                 {ERROR_TEXT[view.error]}
               </p>
             )}
+            <HostAway room={view.room} you={view.you} onTake={takeHost} />
             {view.room.phase === 'lobby' ? (
               <>
                 <Lobby room={view.room} you={view.you} link={link} onReorder={reorder} onRemove={remove} />

@@ -298,3 +298,38 @@ test('hands up: the host records who was voted out in one tap', async ({ page: h
   await host.getByTestId('verdict-continue').tap()
   for (const phone of phones) await expect(phone.getByTestId('night-clock')).toContainText('Night 2')
 })
+
+test('when the host’s phone goes away mid-game, another player takes over and finishes the game', async ({ page: host, browser }) => {
+  test.setTimeout(120_000)
+  const { phones, code } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await dealCards(host, phones, ['villager', 'villager', 'werewolf', 'seer', 'villager', 'villager'])
+  const [, ben, cal, dee] = phones
+  await tap(host, 1)
+  await tap(cal, 5)
+  await tap(dee, 2)
+  for (const phone of [ben, phones[4], phones[5]]) await tap(phone, 0)
+  await host.close()
+
+  await expect(ben.getByTestId('host-away')).toContainText('Ann’s phone is away.')
+  await expect(ben.getByTestId('take-host')).toHaveCount(0)
+  await expect(ben.getByTestId('day-timer')).toBeVisible({ timeout: 30_000 })
+  await expect(ben.getByTestId('take-host')).toBeVisible({ timeout: 30_000 })
+  await ben.getByTestId('take-host').tap()
+  for (const phone of phones.slice(1)) await expect(phone.getByTestId('host-away')).toHaveCount(0)
+
+  await ben.getByTestId('vote-start').tap()
+  for (const phone of [ben, dee, phones[4]]) await phone.getByTestId('cast-2').tap()
+  await ben.getByTestId('vote-close').tap()
+  await expect(dee.getByTestId('verdict')).toHaveText('Cal is voted out.')
+  await ben.getByTestId('verdict-continue').tap()
+  for (const phone of phones.slice(1)) await expect(phone.getByTestId('game-winner')).toHaveText('village')
+  await ben.getByTestId('new-game').tap()
+  await expect(ben.getByTestId('start-game')).toBeVisible()
+
+  const ann = await host.context().newPage()
+  await ann.goto(`/werewolf/room/${code}`)
+  await expect(ann.getByTestId('lobby')).toBeVisible()
+  await expect(ann.getByTestId('start-game')).toHaveCount(0)
+  await expect(ben.getByTestId('start-game')).toBeVisible()
+})

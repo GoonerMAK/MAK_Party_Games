@@ -72,6 +72,18 @@
   color: #c33;
 }
 
+.notice {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, #c90 15%, transparent);
+}
+
+.notice p {
+  margin: 0;
+}
+
 .invite {
   display: grid;
   justify-items: center;

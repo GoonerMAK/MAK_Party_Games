@@ -10,6 +10,8 @@ const ROOM: PublicRoom = {
   code: 'WOLF',
   game: 'werewolf',
   hostId: 'h',
+  hostAway: false,
+  canTakeHost: false,
   phase: 'lobby',
   players: [
     { id: 'h', name: 'Host', online: true },
