@@ -24,6 +24,8 @@ import type {
 import { advance, liveTurn, nextWake, parseTurnInput, startRound, submit, submitWitch, witchEndsAt, witchOpen, witchTurn } from './nightRound'
 import type { NightRound } from './nightRound'
 import { canVote, cast, choicesFor, decide, openVote, totals, voteKey } from './dayVote'
+import { chatsFor, parseChat, sendChat } from './nightChat'
+import type { ChatMessage, ChatRoom, ChatSend } from './nightChat'
 import type { Ballot, Decision, Total, VoteRound } from './dayVote'
 
 export type Voting = 'phones' | 'handsUp'
@@ -61,6 +63,7 @@ export type WerewolfMatch = {
   shots: HunterShot[]
   vote: VoteRound | null
   verdict: Verdict | null
+  chat: ChatMessage[]
 }
 
 export type DayTimer = { day: number; endsAt: number | null; leftMs: number }
@@ -89,6 +92,7 @@ export type WerewolfAction =
   | { type: 'closeVote' }
   | { type: 'record'; choice: Ballot }
   | { type: 'recordTie'; playerIds: PlayerId[] }
+  | ({ type: 'chat' } & ChatSend)
 
 export type NightPlayer = { id: PlayerId; name: string; alive: boolean }
 
@@ -105,6 +109,7 @@ export type NightView = {
   news: TurnInfo[]
   lockAt: number | null
   witch: { turn: TurnView; endsAt: number } | null
+  chats: { room: ChatRoom; messages: ChatMessage[] }[]
 }
 
 type Onlooker = { now: number; players: NightPlayer[]; role: RoleId | null; alive: boolean | null; readAloud: boolean }
@@ -238,6 +243,7 @@ function start(draft: WerewolfDraft, seats: Seat[], seed: number): WerewolfMatch
     shots: [],
     vote: null,
     verdict: null,
+    chat: [],
   }
 }
 
@@ -254,6 +260,10 @@ function parseAction(value: unknown): WerewolfAction | null {
   if (raw.type === 'shoot' && isPlayerId(raw.targetId)) return { type: 'shoot', targetId: raw.targetId }
   if (raw.type === 'timer' && isTimerOp(raw.op)) return { type: 'timer', op: raw.op }
   if (raw.type === 'startVote' || raw.type === 'closeVote') return { type: raw.type }
+  if (raw.type === 'chat') {
+    const chat = parseChat(raw)
+    return chat ? { type: 'chat', ...chat } : null
+  }
   if ((raw.type === 'vote' || raw.type === 'record') && isBallot(raw.choice)) return { type: raw.type, choice: raw.choice }
   if (raw.type === 'recordTie' && Array.isArray(raw.playerIds) && raw.playerIds.every(isPlayerId)) return { type: 'recordTie', playerIds: raw.playerIds }
   return null
@@ -416,7 +426,8 @@ function dealAct(match: WerewolfMatch, seat: number, action: WerewolfAction): We
 function nightAct(match: WerewolfMatch, seat: number, input: TurnInput, now: number): WerewolfMatch | null {
   const round = match.night
   if (!round || match.game.phase.kind !== 'night') return null
-  const next = input.kind === 'witch' ? submitWitch(match.game, round, seat, input, now) : submit(match.game, round, seat, input, now)
+  const plain: TurnInput = input.kind === 'wolfKill' ? { kind: 'wolfKill', targetIds: input.targetIds } : input
+  const next = plain.kind === 'witch' ? submitWitch(match.game, round, seat, plain, now) : submit(match.game, round, seat, plain, now)
   return next ? { ...match, night: next } : null
 }
 
@@ -451,8 +462,12 @@ function route(match: WerewolfMatch, seat: number, isHost: boolean, action: Were
   switch (phase.kind) {
     case 'deal':
       return dealAct(match, seat, action)
-    case 'night':
-      return action.type === 'night' ? nightAct(match, seat, action.input, now) : null
+    case 'night': {
+      if (action.type === 'night') return nightAct(match, seat, action.input, now)
+      if (action.type !== 'chat') return null
+      const chat = sendChat(match.game, match.night, match.chat ?? [], seat, action)
+      return chat ? { ...match, chat } : null
+    }
     case 'morning':
       return action.type === 'continue' && isHost ? applyGame(match, { type: 'continue', now }) : null
     case 'hunter':
@@ -507,6 +522,7 @@ function nightView(match: WerewolfMatch, round: NightRound, seat: number, now: n
     news: seat >= 0 ? round.news[seat] : [],
     lockAt: isWolf && open && !locked ? round.lockAt : null,
     witch: witch ? { turn: witch, endsAt: witchEndsAt(round) } : null,
+    chats: seat >= 0 ? chatsFor(match.game, round, match.chat ?? [], seat) : [],
   }
 }
 

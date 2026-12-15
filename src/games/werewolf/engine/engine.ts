@@ -120,6 +120,11 @@ function teamOf(role: RoleId): Team {
   return ROLES[role].team
 }
 
+export function loversOf(state: GameState): [PlayerId, PlayerId] | null {
+  const lovers = internalOf(state).lovers
+  return lovers ? [lovers[0], lovers[1]] : null
+}
+
 export function todaysRestrictions(state: GameState): { sentAway: PlayerId | null; silenced: PlayerId | null } {
   const internal = internalOf(state)
   return { sentAway: internal.sentAway, silenced: internal.silenced }

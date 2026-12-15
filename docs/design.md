@@ -77,6 +77,11 @@ Werewolf rules vary between editions. These are the choices made here:
 - The Witch gets extra time after the wolves, and the clock includes it whenever a Witch is in the deck, so the clock never shows when the wolves finished.
 - The Witch's extra time starts once both the wolves are done and she has made her first tap, so a slow Witch doesn't lose her potions without seeing them.
 - Secret chats (wolves, lovers) are night only: at night every phone is busy, by day typing at the table would expose a team.
+- In rooms the wolves' chat replaces the one-off note, so there's one place to talk. Pass-the-phone keeps the note, because one shared phone can't hold a private chat.
+- Chat members are worked out from current roles each time, so a Cursed who turns joins the pack's chat, and dead players lose access.
+- The lovers' chat opens as soon as Cupid picks, so the lovers can talk on Night 1.
+- "Share my role" sends the sender's true role, so a lover can prove it. Typed messages can still bluff.
+- Messages are capped at 140 characters and 30 per player per night, so the room's saved state stays small.
 
 ### Werewolf day in a room
 

@@ -333,3 +333,44 @@ test('when the host’s phone goes away mid-game, another player takes over and 
   await expect(ann.getByTestId('start-game')).toHaveCount(0)
   await expect(ben.getByTestId('start-game')).toBeVisible()
 })
+
+test('wolves and lovers chat at night, a wolf lover switches chats, and no other phone ever receives them', async ({ page: host, browser }) => {
+  const { phones, frames } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await host.getByTestId('role-remove-villager').tap()
+  await host.getByTestId('role-add-werewolf').tap()
+  await host.getByTestId('role-remove-villager').tap()
+  await host.getByTestId('role-add-cupid').tap()
+  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'seer', 'villager', 'villager'])
+  const [ann, ben, cal, dee, eve] = phones
+
+  await cal.getByTestId('target-0').tap()
+  await tap(cal, 4)
+  await expect(ann.getByTestId('chat-tab-lovers')).toBeVisible()
+  await expect(dee.getByTestId('chat-messages')).toHaveCount(0)
+
+  await ann.getByTestId('chat-input').fill('Eve is mine')
+  await ann.getByTestId('chat-send').tap()
+  await expect(ben.getByTestId('chat-messages')).toContainText('Ann: Eve is mine')
+  await ben.getByTestId('chat-quick-kill').tap()
+  await ben.getByTestId('chat-target-5').tap()
+  await expect(ann.getByTestId('chat-messages')).toContainText('Ben: Kill: Fay')
+
+  await eve.getByTestId('chat-quick-shareRole').tap()
+  await ann.getByTestId('chat-tab-lovers').tap()
+  await expect(ann.getByTestId('chat-messages')).toContainText("Eve: I'm the Villager.")
+  await expect(eve.getByTestId('chat-messages')).not.toContainText('Eve is mine')
+
+  await tap(ann, 5)
+  await tap(ben, 5)
+  await tap(dee, 0)
+  for (const phone of [eve, phones[5]]) await tap(phone, 0)
+  for (const phone of phones) await expect(phone.getByTestId('morning-news')).toBeVisible({ timeout: 15_000 })
+  await expect(ann.getByTestId('chat-messages')).toHaveCount(0)
+
+  for (const [index, received] of frames.entries()) {
+    const all = received.join('')
+    expect(all.includes('Eve is mine')).toBe(index === 0 || index === 1)
+    expect(all.includes('shareRole') || all.includes('"kind":"role"')).toBe(index === 0 || index === 4)
+  }
+})

@@ -179,7 +179,6 @@ export function liveTurn(game: GameState, round: NightRound, playerId: PlayerId)
       return input?.kind === 'wolfKill' ? [{ id, input }] : []
     })
     info.push({ kind: 'wolfTaps', taps: picks.map(({ id, input }) => ({ playerId: id, targetIds: [...input.targetIds] })) })
-    info.push({ kind: 'wolfNotes', notes: picks.flatMap(({ id, input }) => (input.note ? [{ playerId: id, note: input.note }] : [])) })
   }
   return { ...turn, info: [...info, ...round.news[playerId]], started: true }
 }

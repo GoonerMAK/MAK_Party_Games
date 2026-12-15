@@ -1,5 +1,6 @@
 import { ROLES } from './engine/roles'
 import type { Player, PlayerId, TurnInfo, TurnResult, WolfNote, WolfNotePreset } from './engine/types'
+import type { ChatBody, Quick } from './online/nightChat'
 
 export type Roster = Pick<Player, 'id' | 'name' | 'alive'>[]
 
@@ -60,4 +61,23 @@ export function describeResult(players: Roster, result: TurnResult): string {
     case 'none':
       return 'Done'
   }
+}
+
+export const QUICK_LABELS: Record<Quick, string> = {
+  kill: 'Kill',
+  notThem: 'Not them',
+  iAmSuspected: "I'm suspected",
+  seerMightBe: 'Seer might be',
+  followMyPick: 'Follow my pick',
+  shareRole: 'Share my role',
+  trustMe: 'Trust me',
+  voteWithMe: 'Vote with me',
+  protectMe: 'Protect me',
+}
+
+export function describeChat(players: Roster, body: ChatBody): string {
+  if (body.kind === 'text') return body.text
+  if (body.kind === 'role') return `I'm the ${ROLES[body.role].name}.`
+  const label = QUICK_LABELS[body.quick]
+  return body.targetId === undefined ? label : `${label}: ${nameOf(players, body.targetId)}`
 }

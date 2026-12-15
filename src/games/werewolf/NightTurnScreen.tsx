@@ -11,6 +11,7 @@ type NightTurnScreenProps = {
   players: Roster
   turn: TurnView
   onAct: (input: TurnInput) => void
+  notes?: boolean
   children?: ReactNode
 }
 
@@ -47,7 +48,7 @@ function targetsFor(players: Roster, turn: TurnView, kind: TurnInput['kind']): R
   return alive.filter((p) => p.id !== turn.playerId)
 }
 
-export function NightTurnScreen({ players, turn, onAct, children }: NightTurnScreenProps) {
+export function NightTurnScreen({ players, turn, onAct, notes = true, children }: NightTurnScreenProps) {
   const kind = turn.allowed[0]
   const [selected, setSelected] = useState<PlayerId[]>([])
   const [letter, setLetter] = useState('')
@@ -166,7 +167,7 @@ export function NightTurnScreen({ players, turn, onAct, children }: NightTurnScr
               ))}
             </div>
           )}
-          {kind === 'wolfKill' && (
+          {kind === 'wolfKill' && notes && (
             <div className={styles.notes}>
               <div className={styles.row}>
                 {NOTE_PRESETS.map((preset) => (
