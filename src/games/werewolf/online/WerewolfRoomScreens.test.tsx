@@ -20,6 +20,8 @@ function room(patch: Partial<PublicRoom> = {}): PublicRoom {
     code: 'WOLF',
     game: 'werewolf',
     hostId: 'm0',
+    hostAway: false,
+    canTakeHost: false,
     phase: 'lobby',
     players: NAMES.map((name, i) => ({ id: `m${i}`, name, online: true })),
     watchers: [],

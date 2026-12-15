@@ -12,6 +12,8 @@ export type PublicRoom = {
   game: string
   hostId: MemberId
   phase: RoomPhase
+  hostAway: boolean
+  canTakeHost: boolean
   players: PublicMember[]
   watchers: PublicMember[]
   draft: unknown
@@ -35,6 +37,7 @@ export type RoomError =
   | 'badSetup'
   | 'cannotStart'
   | 'badAction'
+  | 'cannotTakeHost'
 
 export type ClientMessage =
   | { type: 'hello'; key: string; game: string; name?: string; create?: boolean }
@@ -44,6 +47,7 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'act'; action: unknown }
   | { type: 'end' }
+  | { type: 'takeHost' }
 
 export type ServerMessage =
   | { type: 'room'; room: PublicRoom; you: MemberId; match: unknown }
@@ -82,6 +86,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return 'action' in message ? { type: 'act', action: message.action } : null
     case 'start':
     case 'end':
+    case 'takeHost':
       return { type: message.type }
     default:
       return null

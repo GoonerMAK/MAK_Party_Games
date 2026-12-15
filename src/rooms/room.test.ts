@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseClientMessage, ROOM_CAPACITY } from './protocol'
-import { beginGame, cleanName, createRoom, endGame, join, remove, reorder, setDraft, toPublic } from './room'
+import { beginGame, cleanName, createRoom, endGame, HOST_TAKEOVER_MS, hostLeft, hostReturned, join, remove, reorder, setDraft, takeHost, toPublic } from './room'
 import type { Room } from './room'
 
 const KEY = (n: number) => `key-${String(n).padStart(16, '0')}`
@@ -207,7 +207,7 @@ describe('remove', () => {
 describe('toPublic', () => {
   it('never includes the secret keys and marks who is online', () => {
     const room = withPlayers(hostRoom(), ['Ann'])
-    const view = toPublic(room, new Set(['p1']))
+    const view = toPublic(room, new Set(['p1']), 0)
     expect(JSON.stringify(view)).not.toContain('key-')
     expect(view.players).toEqual([
       { id: 'h', name: 'Host', online: false },
@@ -235,5 +235,43 @@ describe('parseClientMessage', () => {
     expect(parseClientMessage(JSON.stringify({ type: 'hello', key: 'short', game: 'werewolf' }))).toBeNull()
     expect(parseClientMessage(JSON.stringify({ type: 'reorder', order: [1] }))).toBeNull()
     expect(parseClientMessage(JSON.stringify({ type: 'nope' }))).toBeNull()
+  })
+})
+
+describe('host hand-over', () => {
+  const everyone = new Set(['h', 'p1', 'p2'])
+  const withoutHost = new Set(['p1', 'p2'])
+
+  it('lets an online player take over 30 s after the host’s phone left, in the lobby or mid-game', () => {
+    for (const room of [withPlayers(hostRoom(), ['Ann', 'Ben']), startGame(withPlayers(hostRoom(), ['Ann', 'Ben']))]) {
+      const away = hostLeft(room, 1000)
+      expect(toPublic(away, withoutHost, 1000 + HOST_TAKEOVER_MS - 1)).toMatchObject({ hostAway: true, canTakeHost: false })
+      expect(takeHost(away, 'p1', withoutHost, 1000 + HOST_TAKEOVER_MS - 1)).toEqual({ ok: false, error: 'cannotTakeHost' })
+      expect(toPublic(away, withoutHost, 1000 + HOST_TAKEOVER_MS)).toMatchObject({ hostAway: true, canTakeHost: true })
+      const taken = takeHost(away, 'p1', withoutHost, 1000 + HOST_TAKEOVER_MS)
+      if (!taken.ok) throw new Error(taken.error)
+      expect(taken.room).toMatchObject({ hostId: 'p1', hostAwaySince: null, phase: room.phase, match: room.match })
+      expect(takeHost(taken.room, 'p2', withoutHost, 99_999)).toEqual({ ok: false, error: 'cannotTakeHost' })
+    }
+  })
+
+  it('refuses watchers, offline players, and anyone while the host is back', () => {
+    const room = startGame(withPlayers(hostRoom(), ['Ann', 'Ben']))
+    const watching = join(room, { id: 'w', key: KEY(9), name: 'Wes' })
+    if (!watching.ok) throw new Error(watching.error)
+    const away = hostLeft(watching.room, 0)
+    expect(takeHost(away, 'w', new Set(['w', 'p1']), HOST_TAKEOVER_MS)).toEqual({ ok: false, error: 'cannotTakeHost' })
+    expect(takeHost(away, 'p2', new Set(['p1']), HOST_TAKEOVER_MS)).toEqual({ ok: false, error: 'cannotTakeHost' })
+    expect(takeHost(away, 'p1', everyone, HOST_TAKEOVER_MS)).toEqual({ ok: false, error: 'cannotTakeHost' })
+    expect(takeHost(hostReturned(away), 'p1', withoutHost, HOST_TAKEOVER_MS)).toEqual({ ok: false, error: 'cannotTakeHost' })
+    expect(toPublic(away, everyone, HOST_TAKEOVER_MS)).toMatchObject({ hostAway: false, canTakeHost: false })
+  })
+
+  it('keeps the first leave time when the host drops again', () => {
+    expect(hostLeft(hostLeft(hostRoom(), 5), 50).hostAwaySince).toBe(5)
+  })
+
+  it('accepts the take-over message', () => {
+    expect(parseClientMessage(JSON.stringify({ type: 'takeHost' }))).toEqual({ type: 'takeHost' })
   })
 })

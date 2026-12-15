@@ -1,12 +1,15 @@
 import { NAME_MAX_LENGTH, ROOM_CAPACITY } from './protocol'
 import type { MemberId, PublicMember, PublicRoom, RoomError, RoomPhase } from './protocol'
 
+export const HOST_TAKEOVER_MS = 30_000
+
 export type Member = { id: MemberId; key: string; name: string }
 
 export type Room = {
   code: string
   game: string
   hostId: MemberId
+  hostAwaySince: number | null
   phase: RoomPhase
   players: Member[]
   watchers: Member[]
@@ -38,7 +41,7 @@ export function createRoom(code: string, game: string, host: Newcomer, draft: un
   if (!name) return { ok: false, error: 'badName' }
   return {
     ok: true,
-    room: { code, game, hostId: host.id, phase: 'lobby', players: [{ id: host.id, key: host.key, name }], watchers: [], draft, match: null },
+    room: { code, game, hostId: host.id, hostAwaySince: null, phase: 'lobby', players: [{ id: host.id, key: host.key, name }], watchers: [], draft, match: null },
   }
 }
 
@@ -102,12 +105,34 @@ export function endGame(room: Room, actorId: MemberId): RoomResult {
   return { ok: true, room: { ...room, phase: 'lobby', match: null, players: [...room.players, ...room.watchers], watchers: [] } }
 }
 
-export function toPublic(room: Room, online: ReadonlySet<MemberId>): PublicRoom {
+export function hostLeft(room: Room, now: number): Room {
+  return room.hostAwaySince === null ? { ...room, hostAwaySince: now } : room
+}
+
+export function hostReturned(room: Room): Room {
+  return room.hostAwaySince === null ? room : { ...room, hostAwaySince: null }
+}
+
+export function takeoverAt(room: Room, online: ReadonlySet<MemberId>): number | null {
+  if (online.has(room.hostId) || room.hostAwaySince === null) return null
+  return room.hostAwaySince + HOST_TAKEOVER_MS
+}
+
+export function takeHost(room: Room, actorId: MemberId, online: ReadonlySet<MemberId>, now: number): RoomResult {
+  const at = takeoverAt(room, online)
+  const seated = room.players.some((player) => player.id === actorId)
+  if (at === null || now < at || !seated || !online.has(actorId)) return { ok: false, error: 'cannotTakeHost' }
+  return { ok: true, room: { ...room, hostId: actorId, hostAwaySince: null } }
+}
+
+export function toPublic(room: Room, online: ReadonlySet<MemberId>, now: number): PublicRoom {
   const publicMember = ({ id, name }: Member): PublicMember => ({ id, name, online: online.has(id) })
   return {
     code: room.code,
     game: room.game,
     hostId: room.hostId,
+    hostAway: !online.has(room.hostId),
+    canTakeHost: (takeoverAt(room, online) ?? Infinity) <= now,
     phase: room.phase,
     players: room.players.map(publicMember),
     watchers: room.watchers.map(publicMember),

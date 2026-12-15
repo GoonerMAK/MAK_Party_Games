@@ -64,6 +64,9 @@ Werewolf rules vary between editions. These are the choices made here:
 - Games run on the room server, not the host's phone, so no phone can learn another player's role, even from the data it receives, and the game survives the host leaving.
 - Each game plugs into the room as its own module, so the room never needs to know a game's rules.
 - Seats are fixed once a game starts, because roles are tied to seats.
+- If the host's phone is gone for 30 seconds, any seated player who is online can take over, in the lobby or mid-game. The wait stops a locked screen from costing the host their role, and the first tap wins so two players can't both become host.
+- Steps that move on by themselves keep running while the host is away. Only host-only buttons wait, so a missing host never freezes the night.
+- A returning old host is a normal player, so the room never has two hosts.
 
 ### Werewolf night in a room
 
