@@ -455,6 +455,15 @@ describe('hunter', () => {
     expect(game.state.phase).toMatchObject({ kind: 'day', eliminationsLeft: 1 })
   })
 
+  it('a Hunter who lets the time run out takes nobody down', () => {
+    const game = Game.cards(deck)
+    game.playNight([[0, kill(1)], [2, cupid(5, 6)]])
+    game.cont()
+    game.do({ type: 'hunterShoot', targetId: null, now: game.now })
+    expect(game.deaths()).toEqual([[1, 'wolves']])
+    expect(game.state.phase).toMatchObject({ kind: 'day', eliminationsLeft: 1 })
+  })
+
   it('a hunter shot on a lover takes the partner along', () => {
     const game = Game.cards(deck)
     game.playNight([[0, kill(1)], [2, cupid(5, 6)]])

@@ -54,7 +54,7 @@ export function WerewolfPage() {
 
   const phase = game?.phase
   const announcement =
-    game && phase?.kind === 'morning' ? describeMorning(game, phase.news).join(' ') : game && phase?.kind === 'over' ? describeGameOver(game, phase.result) : null
+    game && phase?.kind === 'morning' ? describeMorning(game.players, phase.news).join(' ') : game && phase?.kind === 'over' ? describeGameOver(game.players, phase.result) : null
 
   useEffect(() => {
     if (announcement && game?.setup.settings.readAloud) speak(announcement)
@@ -133,15 +133,23 @@ export function WerewolfPage() {
         )
       }
       case 'morning':
-        return <MorningScreen state={game} news={phase.news} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />
+        return (
+          <MorningScreen players={game.players} news={phase.news}>
+            <button type="button" className={styles.primary} data-testid="news-continue" onClick={() => dispatch({ type: 'continue', now: Date.now() })}>
+              Continue
+            </button>
+          </MorningScreen>
+        )
       case 'hunter':
         return (
           <HunterScreen
             key={phase.hunterId}
-            state={game}
+            players={game.players}
             hunterId={phase.hunterId}
             onShoot={(targetId) => dispatch({ type: 'hunterShoot', targetId, now: Date.now() })}
-          />
+          >
+            <p>Hand them the phone. They take someone down with them.</p>
+          </HunterScreen>
         )
       case 'day':
         return (
@@ -157,7 +165,13 @@ export function WerewolfPage() {
       case 'princeSaved':
         return <PrinceScreen state={game} princeId={phase.princeId} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />
       case 'over':
-        return <GameOverScreen state={game} result={phase.result} onNewGame={newGame} />
+        return (
+          <GameOverScreen players={game.players} log={game.log} result={phase.result}>
+            <button type="button" className={styles.primary} data-testid="new-game" onClick={newGame}>
+              New game
+            </button>
+          </GameOverScreen>
+        )
     }
   }
 

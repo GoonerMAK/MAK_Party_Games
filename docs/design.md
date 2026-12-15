@@ -68,3 +68,12 @@ Werewolf rules vary between editions. These are the choices made here:
 - Wolves lock by agreeing, not with a button, because someone always forgets to press it.
 - The Witch gets extra time after the wolves, and the clock includes it whenever a Witch is in the deck, so the clock never shows when the wolves finished.
 - Secret chats (wolves, lovers) are night only: at night every phone is busy, by day typing at the table would expose a team.
+
+### Werewolf day in a room
+
+- The host moves the room on from the morning news, so the table hears it before the day starts. A fallback moves on by itself, so an idle host can't stall the game.
+- The Hunter's shot has a time limit, and no pick means no shot. One idle phone can't stall the game, the same as at night.
+- Only the host controls the day timer. Like in pass-and-play, it's only a display.
+- Only the host's phone reads aloud, so the room hears one voice.
+- Phones never receive the "wolves can't hunt tonight" flag. It would tell everyone the Diseased was eaten.
+- A lover who dies from the Hunter's shot is announced as "died too", without saying why, so the shot doesn't reveal who the lovers are.

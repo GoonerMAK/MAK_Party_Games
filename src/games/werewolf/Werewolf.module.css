@@ -134,3 +134,11 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
+
+.dead {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, #c33 15%, transparent);
+  font-weight: 600;
+}

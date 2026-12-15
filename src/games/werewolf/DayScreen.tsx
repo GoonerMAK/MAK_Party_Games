@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { todaysRestrictions } from './engine/engine'
 import type { GameState, PlayerId } from './engine/types'
+import { dayReminders } from './announcements'
 import { formatClock } from './useNow'
 import styles from './Werewolf.module.css'
 
@@ -12,21 +13,10 @@ type DayScreenProps = {
   onVote: (playerId: PlayerId | null) => void
 }
 
-function remindersFor(state: GameState): string[] {
-  const reminders: string[] = []
-  const deck = state.setup.deck
-  if (deck.includes('mayor')) reminders.push("The Mayor's hand counts twice.")
-  if (deck.includes('villageIdiot')) reminders.push('The Village Idiot always votes to eliminate.')
-  if (deck.includes('pacifist')) reminders.push('The Pacifist always votes to spare.')
-  const { sentAway, silenced } = todaysRestrictions(state)
-  if (sentAway !== null) reminders.push(`${state.players[sentAway].name} is sent away: no talking or voting.`)
-  if (silenced !== null) reminders.push(`${state.players[silenced].name} is silenced: no talking.`)
-  return reminders
-}
-
 export function DayScreen({ state, endsAt, eliminationsLeft, now, onVote }: DayScreenProps) {
   const [selected, setSelected] = useState<PlayerId | null>(null)
-  const reminders = remindersFor(state)
+  const { sentAway, silenced } = todaysRestrictions(state)
+  const reminders = dayReminders(state.setup.deck, state.players, sentAway, silenced)
   return (
     <section className={styles.screen} data-testid="day-screen">
       <p className={styles.timer} data-testid="day-timer">

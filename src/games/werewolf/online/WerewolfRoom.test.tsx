@@ -1,13 +1,16 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicRoom } from '../../../rooms/protocol'
 import type { RoomControls } from '../../../rooms/roomScreens'
-import type { RoleId, TurnView } from '../engine/types'
+import type { Player, RoleId, TurnView } from '../engine/types'
+import { speak } from '../speak'
 import { initialDraft } from './werewolfRoom'
-import type { NightView, WerewolfView } from './werewolfRoom'
+import type { DayView, HunterView, MorningView, NightView, OverView, WerewolfView } from './werewolfRoom'
 import { WerewolfRoomPlay } from './WerewolfRoomPlay'
 import { WerewolfRoomSetup } from './WerewolfRoomSetup'
+
+vi.mock('../speak', () => ({ speak: vi.fn() }))
 
 const NAMES = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay']
 const CLASSIC: RoleId[] = ['villager', 'villager', 'villager', 'villager', 'seer', 'werewolf']
@@ -111,17 +114,6 @@ describe('WerewolfRoomPlay', () => {
     await userEvent.click(screen.getByTestId('deal-card-option-werewolf'))
     expect(c.act).toHaveBeenCalledWith({ type: 'draw', role: 'werewolf' })
   })
-
-  it('shows the end of the night with a peek, and an end button for the host only', async () => {
-    renderPlay({ stage: 'nightOver', role: 'villager' })
-    expect(screen.getByTestId('night-over')).toBeInTheDocument()
-    expect(screen.queryByTestId('end-game')).not.toBeInTheDocument()
-    cleanup()
-
-    const c = renderPlay({ stage: 'nightOver', role: 'seer' }, 'm0')
-    await userEvent.click(screen.getByTestId('end-game'))
-    expect(c.end).toHaveBeenCalled()
-  })
 })
 
 function turn(patch: Partial<TurnView>): TurnView {
@@ -187,5 +179,142 @@ describe('WerewolfRoomPlay at night', () => {
   it('lets players without a turn watch', () => {
     renderPlay(nightView({ role: 'villager' }))
     expect(screen.getByTestId('night-watching')).toBeInTheDocument()
+  })
+})
+
+function onlooker(patch: Partial<MorningView> = {}) {
+  return {
+    now: Date.now(),
+    players: NAMES.map((name, id) => ({ id, name, alive: id !== 2 })),
+    role: 'villager' as RoleId,
+    alive: true,
+    readAloud: false,
+    ...patch,
+  }
+}
+
+function morning(patch: Partial<MorningView> = {}): MorningView {
+  const base = onlooker(patch)
+  return {
+    ...base,
+    stage: 'morning',
+    news: { night: 1, deaths: [{ playerId: 2, cause: 'wolves', role: null }], sentAway: null, silenced: null, ghostLetter: null },
+    autoAt: base.now + 15_000,
+    ...patch,
+  }
+}
+
+function day(patch: Partial<DayView> = {}): DayView {
+  const base = onlooker()
+  return {
+    ...base,
+    stage: 'day',
+    day: 1,
+    eliminationsLeft: 1,
+    timer: { day: 1, endsAt: null, leftMs: 125_000 },
+    deck: CLASSIC,
+    sentAway: null,
+    silenced: null,
+    shots: [],
+    ...patch,
+  }
+}
+
+describe('WerewolfRoomPlay by day', () => {
+  beforeEach(() => vi.mocked(speak).mockClear())
+  afterEach(cleanup)
+
+  it('gives the host Continue and tells everyone else they’re waiting', async () => {
+    const c = renderPlay(morning(), 'm0')
+    expect(screen.getByTestId('news-death-2')).toHaveTextContent('Cal died.')
+    expect(screen.getByTestId('news-auto')).toHaveTextContent('Moving on by itself in 0:15.')
+    await userEvent.click(screen.getByTestId('news-continue'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'continue' })
+    cleanup()
+
+    renderPlay(morning())
+    expect(screen.queryByTestId('news-continue')).not.toBeInTheDocument()
+    expect(screen.getByTestId('news-waiting')).toHaveTextContent('Waiting for the host. Moving on in 0:15.')
+  })
+
+  it('reads the news aloud on the host’s phone only, once, when the setting is on', () => {
+    const { rerender } = render(<WerewolfRoomPlay room={room({ phase: 'playing' })} you="m0" match={morning({ readAloud: true })} controls={controls()} />)
+    rerender(<WerewolfRoomPlay room={room({ phase: 'playing' })} you="m0" match={morning({ readAloud: true })} controls={controls()} />)
+    expect(speak).toHaveBeenCalledTimes(1)
+    expect(speak).toHaveBeenCalledWith('Cal died.')
+    cleanup()
+
+    renderPlay(morning({ readAloud: true }))
+    renderPlay(morning({ readAloud: false }), 'm0')
+    expect(speak).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks dead players and hides their buttons', () => {
+    renderPlay(day({ alive: false }), 'm2')
+    expect(screen.getByTestId('dead-banner')).toBeInTheDocument()
+    expect(screen.queryByTestId('peek-role')).not.toBeInTheDocument()
+  })
+
+  it('lets the Hunter pick a target, and shows everyone else the clock', async () => {
+    const base = onlooker()
+    const hunter: HunterView = { ...base, stage: 'hunter', hunterId: 2, endsAt: base.now + 30_000, shooting: true, alive: false }
+    const c = renderPlay(hunter, 'm2')
+    expect(screen.queryByTestId('hunter-target-2')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('hunter-target-4'))
+    await userEvent.click(screen.getByTestId('hunter-confirm'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'shoot', targetId: 4 })
+    cleanup()
+
+    renderPlay({ ...hunter, shooting: false, alive: true })
+    expect(screen.getByTestId('hunter-waiting')).toBeInTheDocument()
+    expect(screen.getByTestId('hunter-clock')).toHaveTextContent('0:30 left to shoot')
+    expect(screen.queryByTestId('hunter-confirm')).not.toBeInTheDocument()
+  })
+
+  it('shows the paused timer and the Hunter’s shot, with controls for the host only', async () => {
+    const shots = [{ hunterId: 2, deaths: [{ playerId: 4, cause: 'hunter' as const, role: 'seer' as RoleId }] }]
+    const c = renderPlay(day({ shots }), 'm0')
+    expect(screen.getByTestId('day-timer')).toHaveTextContent('2:05')
+    expect(screen.getByTestId('day-paused')).toBeInTheDocument()
+    expect(screen.getByTestId('hunter-shots')).toHaveTextContent('Cal the Hunter took Eve down. They were the Seer.')
+    await userEvent.click(screen.getByTestId('timer-resume'))
+    await userEvent.click(screen.getByTestId('timer-add'))
+    await userEvent.click(screen.getByTestId('timer-remove'))
+    expect(c.act.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'timer', op: 'resume' },
+      { type: 'timer', op: 'add' },
+      { type: 'timer', op: 'remove' },
+    ])
+    cleanup()
+
+    renderPlay(day({ shots: [{ hunterId: 2, deaths: [] }] }))
+    expect(screen.getByTestId('hunter-shots')).toHaveTextContent('Cal the Hunter didn’t shoot.')
+    expect(screen.queryByTestId('timer-resume')).not.toBeInTheDocument()
+  })
+
+  it('ends with the full story, the most cover taps and a New game button for the host', async () => {
+    const players: Player[] = NAMES.map((name, id) => ({ id, name, role: CLASSIC[id], originalRole: CLASSIC[id], alive: id !== 0, revealed: false }))
+    const over: OverView = {
+      stage: 'over',
+      result: { winner: 'wolves', winningPlayerIds: [5], sideWinnerIds: [] },
+      players,
+      log: [
+        { kind: 'nightAction', night: 1, playerId: 1, input: { kind: 'cover', targetId: 3 } },
+        { kind: 'nightAction', night: 1, playerId: 2, input: { kind: 'cover', targetId: 3 } },
+        { kind: 'nightAction', night: 1, playerId: 3, input: { kind: 'cover', targetId: 1 } },
+      ],
+      readAloud: false,
+    }
+    const c = renderPlay(over, 'm0')
+    expect(screen.getByTestId('final-role-5')).toHaveTextContent('Fay: Werewolf')
+    expect(screen.getByTestId('most-cover-taps')).toHaveTextContent('Most tapped as cover: Dee (2 taps)')
+    expect(screen.queryByTestId('end-game')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('new-game'))
+    expect(c.end).toHaveBeenCalled()
+    cleanup()
+
+    renderPlay(over)
+    expect(screen.queryByTestId('new-game')).not.toBeInTheDocument()
+    expect(screen.getByTestId('over-waiting')).toBeInTheDocument()
   })
 })
