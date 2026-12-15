@@ -6,7 +6,7 @@ import type { RoomControls } from '../../../rooms/roomScreens'
 import type { Player, RoleId, TurnView } from '../engine/types'
 import { speak } from '../speak'
 import { initialDraft } from './werewolfRoom'
-import type { DayView, HunterView, MorningView, NightView, OverView, WerewolfView } from './werewolfRoom'
+import type { DayView, HunterView, MorningView, NightView, OverView, VerdictView, WerewolfView } from './werewolfRoom'
 import { WerewolfRoomPlay } from './WerewolfRoomPlay'
 import { WerewolfRoomSetup } from './WerewolfRoomSetup'
 
@@ -230,6 +230,8 @@ function day(patch: Partial<DayView> = {}): DayView {
     sentAway: null,
     silenced: null,
     shots: [],
+    voting: 'phones',
+    vote: null,
     ...patch,
   }
 }
@@ -330,5 +332,104 @@ describe('WerewolfRoomPlay by day', () => {
     renderPlay(over)
     expect(screen.queryByTestId('new-game')).not.toBeInTheDocument()
     expect(screen.getByTestId('over-waiting')).toBeInTheDocument()
+  })
+})
+
+describe('WerewolfRoomPlay voting', () => {
+  afterEach(cleanup)
+
+  const ballots = [
+    { playerId: 0, choice: 3 },
+    { playerId: 1, choice: 'abstain' as const },
+    { playerId: 3, choice: null },
+  ]
+
+  it('lets the host start the vote and tells everyone else to talk', async () => {
+    const c = renderPlay(day(), 'm0')
+    await userEvent.click(screen.getByTestId('vote-start'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'startVote' })
+    cleanup()
+    renderPlay(day())
+    expect(screen.getByTestId('vote-waiting')).toBeInTheDocument()
+    expect(screen.queryByTestId('vote-start')).not.toBeInTheDocument()
+  })
+
+  it('shows every vote live and sends a tap, including on yourself', async () => {
+    const vote = { ballots, closesAt: null, mine: 3, canVote: true, abstain: true, players: true }
+    const c = renderPlay(day({ vote }), 'm3')
+    expect(screen.getByTestId('ballot-0')).toHaveTextContent('Ann → Dee')
+    expect(screen.getByTestId('ballot-1')).toHaveTextContent('Ben → Abstain')
+    expect(screen.getByTestId('ballot-3')).toHaveTextContent('Dee: not voted yet')
+    expect(screen.getByTestId('cast-3')).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByTestId('cast-3'))
+    await userEvent.click(screen.getByTestId('cast-abstain'))
+    expect(vi.mocked(c.act).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'vote', choice: 3 },
+      { type: 'vote', choice: 'abstain' },
+    ])
+    expect(screen.queryByTestId('vote-close')).not.toBeInTheDocument()
+  })
+
+  it('holds the Village Idiot and Pacifist to their rule, and counts down once everyone voted', () => {
+    const now = Date.now()
+    renderPlay(day({ now, vote: { ballots, closesAt: now + 5000, mine: null, canVote: true, abstain: false, players: true } }))
+    expect(screen.queryByTestId('cast-abstain')).not.toBeInTheDocument()
+    expect(screen.getByTestId('vote-closing')).toHaveTextContent('Closing in 0:05')
+    cleanup()
+    renderPlay(day({ vote: { ballots, closesAt: null, mine: null, canVote: true, abstain: true, players: false } }))
+    expect(screen.queryByTestId('cast-0')).not.toBeInTheDocument()
+    expect(screen.getByTestId('cast-abstain')).toBeInTheDocument()
+  })
+
+  it('gives the host a close button and blocks players who can’t vote', async () => {
+    const c = renderPlay(day({ vote: { ballots, closesAt: null, mine: null, canVote: false, abstain: false, players: false } }), 'm0')
+    expect(screen.getByTestId('vote-cannot')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('vote-close'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'closeVote' })
+  })
+
+  it('lets the hands-up host record a result or a random tie in one go', async () => {
+    const c = renderPlay(day({ voting: 'handsUp' }), 'm0')
+    await userEvent.click(screen.getByTestId('vote-abstain'))
+    await userEvent.click(screen.getByTestId('vote-tie'))
+    await userEvent.click(screen.getByTestId('vote-target-1'))
+    expect(screen.getByTestId('vote-tie-confirm')).toBeDisabled()
+    await userEvent.click(screen.getByTestId('vote-target-3'))
+    await userEvent.click(screen.getByTestId('vote-tie-confirm'))
+    expect(vi.mocked(c.act).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'record', choice: 'abstain' },
+      { type: 'recordTie', playerIds: [1, 3] },
+    ])
+    cleanup()
+    renderPlay(day({ voting: 'handsUp' }))
+    expect(screen.getByTestId('handsup-waiting')).toBeInTheDocument()
+  })
+
+  it('explains the result: a random tie-break, the totals, a surviving Prince', async () => {
+    const base = onlooker()
+    const verdict: VerdictView = {
+      ...base,
+      stage: 'verdict',
+      out: 1,
+      role: 'seer',
+      tie: [1, 3],
+      tieVotes: 2,
+      totals: [{ choice: 1, votes: 2 }, { choice: 3, votes: 2 }, { choice: 'abstain', votes: 1 }],
+      princeSurvived: false,
+      autoAt: base.now + 15_000,
+    }
+    const c = renderPlay(verdict, 'm0')
+    expect(screen.getByTestId('verdict')).toHaveTextContent('Tie between Ben and Dee (2 votes each). The game picked Ben.')
+    expect(screen.getByTestId('verdict')).toHaveTextContent('Ben is voted out. They were the Seer.')
+    expect(screen.getByTestId('verdict-totals')).toHaveTextContent('Ben: 2 · Dee: 2 · Abstain: 1')
+    await userEvent.click(screen.getByTestId('verdict-continue'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'continue' })
+    cleanup()
+    renderPlay({ ...verdict, tie: null, tieVotes: null, totals: null, role: null, princeSurvived: true })
+    expect(screen.getByTestId('verdict')).toHaveTextContent('Ben is the Prince and survives the vote.')
+    expect(screen.getByTestId('verdict-waiting')).toBeInTheDocument()
+    cleanup()
+    renderPlay({ ...verdict, out: null, tie: null, totals: [{ choice: 'abstain', votes: 3 }] })
+    expect(screen.getByTestId('verdict')).toHaveTextContent('The village abstained. Nobody is out.')
   })
 })

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../engine/engine'
 import type { RoleId } from '../engine/types'
 import { HUNTER_MS, initialDraft, MIN_NIGHT_SECONDS, MORNING_AUTO_MS, NIGHT_TIMER_SECONDS, parseDraft, werewolfRoom } from './werewolfRoom'
-import type { DayView, HunterView, MorningView, NightView, OverView, WerewolfDraft, WerewolfMatch, WerewolfView } from './werewolfRoom'
+import type { DayView, HunterView, MorningView, NightView, OverView, VerdictView, WerewolfDraft, WerewolfMatch, WerewolfView } from './werewolfRoom'
+import { decide } from './dayVote'
 
 const SEATS = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay'].map((name, i) => ({ id: `m${i}`, name }))
 const DECK: RoleId[] = ['werewolf', 'seer', 'villager', 'villager', 'villager', 'villager']
@@ -408,5 +409,170 @@ describe('morning, Hunter and day on every phone', () => {
   it('shows watchers the Hunter’s turn without a seat', () => {
     const match = act(dawnAfterKilling(1), HOST, { type: 'continue' }, 16_000)
     expect((view(match, 'watcher', 16_000) as HunterView).alive).toBeNull()
+  })
+})
+
+describe('voting', () => {
+  const NAMES = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay']
+  const night = (input: unknown) => ({ type: 'night', input })
+  const vote = (choice: unknown) => ({ type: 'vote', choice })
+  const quiet = { ...DEFAULT_SETTINGS, wolvesKillNight1: false }
+
+  function dayWith(deck: RoleId[], patch: Partial<WerewolfDraft> = {}, nightActs: [string, unknown][] = []): WerewolfMatch {
+    const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
+    let match = werewolfRoom.start(draft({ deck, dealMode: 'cards', settings: quiet, ...patch }), seats, 7)
+    match = deck.reduce((current, role, i) => act(current, `m${i}`, { type: 'draw', role }), match)
+    for (const [id, input] of nightActs) match = act(match, id, night(input), 1000)
+    match = werewolfRoom.tick(match, 90_000)
+    return act(match, HOST, { type: 'continue' }, 91_000)
+  }
+
+  const CLASSIC: RoleId[] = ['werewolf', 'seer', 'villager', 'villager', 'villager', 'villager']
+  const dayView = (match: WerewolfMatch, id: string, now = 100_000) => view(match, id, now) as DayView
+  const verdict = (match: WerewolfMatch, id = 'm1', now = 100_000) => view(match, id, now) as VerdictView
+  const started = (deck: RoleId[] = CLASSIC, patch: Partial<WerewolfDraft> = {}, nightActs: [string, unknown][] = []) =>
+    act(dayWith(deck, patch, nightActs), HOST, { type: 'startVote' }, 95_000)
+
+  it('counts most votes, lets Abstain win ties with players, and leaves ties between players to chance', () => {
+    expect(decide([{ choice: 2, votes: 3 }, { choice: 'abstain', votes: 2 }])).toEqual({ kind: 'out', playerId: 2 })
+    expect(decide([{ choice: 2, votes: 2 }, { choice: 'abstain', votes: 3 }])).toEqual({ kind: 'abstain' })
+    expect(decide([{ choice: 2, votes: 3 }, { choice: 'abstain', votes: 3 }])).toEqual({ kind: 'abstain' })
+    expect(decide([{ choice: 2, votes: 2 }, { choice: 4, votes: 2 }, { choice: 'abstain', votes: 1 }])).toEqual({ kind: 'tie', playerIds: [2, 4] })
+    expect(decide([])).toEqual({ kind: 'abstain' })
+  })
+
+  it('opens only when the host says, and shows every vote live without totals', () => {
+    const day = dayWith(CLASSIC)
+    expect(dayView(day, 'm1').vote).toBeNull()
+    expect(tryAct(day, 'm1', { type: 'startVote' }, 95_000)).toEqual({ ok: false })
+    expect(tryAct(day, 'm1', vote(2), 95_000)).toEqual({ ok: false })
+    let match = act(day, HOST, { type: 'startVote' }, 95_000)
+    match = act(match, 'm2', vote(2), 96_000)
+    match = act(match, 'm3', vote('abstain'), 96_000)
+    const seen = dayView(match, 'm4')
+    expect(seen.vote?.ballots.slice(0, 4)).toEqual([
+      { playerId: 0, choice: null },
+      { playerId: 1, choice: null },
+      { playerId: 2, choice: 2 },
+      { playerId: 3, choice: 'abstain' },
+    ])
+    expect(dayView(match, 'm2').vote?.mine).toBe(2)
+    expect(JSON.stringify(seen)).not.toContain('votes')
+  })
+
+  it('closes 5 s after the last voter, and a late switch counts without restarting the clock', () => {
+    let match = started()
+    for (const id of ['m0', 'm1', 'm2', 'm3']) match = act(match, id, vote(4), 96_000)
+    match = act(match, 'm4', vote('abstain'), 97_000)
+    expect(dayView(match, 'm1').vote?.closesAt).toBeNull()
+    match = act(match, 'm5', vote('abstain'), 98_000)
+    expect(dayView(match, 'm1').vote?.closesAt).toBe(103_000)
+    match = act(match, 'm0', vote('abstain'), 102_000)
+    match = act(match, 'm1', vote('abstain'), 102_500)
+    expect(dayView(match, 'm1', 102_500).vote?.closesAt).toBe(103_000)
+    expect(werewolfRoom.wake(match, 102_500)).toBe(103_000)
+    expect(tryAct(match, 'm2', vote(1), 103_000)).toEqual({ ok: false })
+    match = werewolfRoom.tick(match, 103_000)
+    expect(verdict(match, 'm1', 103_000)).toMatchObject({ stage: 'verdict', out: null, totals: [{ choice: 'abstain', votes: 4 }, { choice: 4, votes: 2 }] })
+  })
+
+  it('lets the host close early, and missing votes count for nothing', () => {
+    let match = started()
+    match = act(match, 'm2', vote(4), 96_000)
+    match = act(match, 'm3', vote(4), 96_000)
+    match = act(match, 'm1', vote('abstain'), 96_000)
+    expect(tryAct(match, 'm1', { type: 'closeVote' }, 97_000)).toEqual({ ok: false })
+    match = act(match, HOST, { type: 'closeVote' }, 97_000)
+    expect(verdict(match, 'm1', 97_000)).toMatchObject({ out: 4, tie: null, totals: [{ choice: 4, votes: 2 }, { choice: 'abstain', votes: 1 }] })
+    expect(match.game.players[4].alive).toBe(false)
+  })
+
+  it('breaks a tie between players at random and says so', () => {
+    let match = started()
+    match = act(match, 'm0', vote(2), 96_000)
+    match = act(match, 'm1', vote(2), 96_000)
+    match = act(match, 'm2', vote(3), 96_000)
+    match = act(match, 'm3', vote(3), 96_000)
+    match = act(match, HOST, { type: 'closeVote' }, 97_000)
+    const result = verdict(match, 'm1', 97_000)
+    expect(result).toMatchObject({ tie: [2, 3], tieVotes: 2 })
+    expect([2, 3]).toContain(result.out)
+    expect(match.game.log).toContainEqual({ kind: 'tieBreak', day: 1, playerIds: [2, 3], picked: result.out })
+  })
+
+  it('shows the result until the host continues or 15 s pass, then the night starts', () => {
+    let match = started()
+    match = act(match, HOST, { type: 'closeVote' }, 97_000)
+    expect(werewolfRoom.wake(match, 97_000)).toBe(112_000)
+    expect(tryAct(match, 'm1', { type: 'continue' }, 98_000)).toEqual({ ok: false })
+    expect(view(werewolfRoom.tick(match, 111_999), 'm1', 111_999).stage).toBe('verdict')
+    expect(view(werewolfRoom.tick(match, 112_000), 'm1', 112_000)).toMatchObject({ stage: 'night', night: 2 })
+    expect(view(act(match, HOST, { type: 'continue' }, 98_000), 'm1', 98_000)).toMatchObject({ stage: 'night', night: 2 })
+  })
+
+  it('counts the Mayor twice, even when abstaining', () => {
+    let match = started(['werewolf', 'mayor', 'villager', 'villager', 'villager', 'villager'])
+    match = act(match, 'm1', vote('abstain'), 96_000)
+    match = act(match, 'm2', vote(3), 96_000)
+    match = act(match, HOST, { type: 'closeVote' }, 97_000)
+    expect(verdict(match, 'm2', 97_000)).toMatchObject({ out: null, totals: [{ choice: 'abstain', votes: 2 }, { choice: 3, votes: 1 }] })
+  })
+
+  it('holds the Village Idiot and Pacifist to their rule, allows self-votes, and shuts out the sent-away and the dead', () => {
+    const deck: RoleId[] = ['werewolf', 'villageIdiot', 'pacifist', 'oldHag', 'villager', 'villager']
+    const match = started(deck, { settings: { ...DEFAULT_SETTINGS, wolvesKillNight1: true } }, [
+      ['m3', { kind: 'oldHag', targetId: 4 }],
+      ['m0', { kind: 'wolfKill', targetIds: [5] }],
+    ])
+    expect(tryAct(match, 'm1', vote('abstain'), 96_000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm1', vote(1), 96_000).ok).toBe(true)
+    expect(tryAct(match, 'm2', vote(0), 96_000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm2', vote('abstain'), 96_000).ok).toBe(true)
+    expect(tryAct(match, 'm4', vote(0), 96_000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm5', vote(0), 96_000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm0', vote(5), 96_000)).toEqual({ ok: false })
+    expect(dayView(match, 'm1').vote).toMatchObject({ canVote: true, abstain: false, players: true })
+    expect(dayView(match, 'm2').vote).toMatchObject({ canVote: true, abstain: true, players: false })
+    expect(dayView(match, 'm4').vote).toMatchObject({ canVote: false })
+    expect(dayView(match, 'm4').vote?.ballots.map((b) => b.playerId)).toEqual([0, 1, 2, 3])
+  })
+
+  it('saves the Prince once and ends the game when the Tanner is voted out', () => {
+    let prince = started(['werewolf', 'prince', 'villager', 'villager', 'villager', 'villager'])
+    prince = act(prince, 'm0', vote(1), 96_000)
+    prince = act(prince, HOST, { type: 'closeVote' }, 97_000)
+    expect(verdict(prince, 'm2', 97_000)).toMatchObject({ out: 1, princeSurvived: true })
+    prince = act(prince, HOST, { type: 'continue' }, 98_000)
+    expect(prince.game.players[1].alive).toBe(true)
+    expect(view(prince, 'm1', 98_000)).toMatchObject({ stage: 'night', night: 2 })
+
+    let tanner = started(['werewolf', 'tanner', 'villager', 'villager', 'villager', 'villager'])
+    tanner = act(tanner, 'm1', vote(1), 96_000)
+    tanner = act(tanner, HOST, { type: 'closeVote' }, 97_000)
+    expect(verdict(tanner, 'm2', 97_000)).toMatchObject({ out: 1 })
+    tanner = act(tanner, HOST, { type: 'continue' }, 98_000)
+    expect(view(tanner, 'm2', 98_000)).toMatchObject({ stage: 'over', result: { winner: 'tanner' } })
+  })
+
+  it('runs a second vote on a Troublemaker day', () => {
+    let match = started(['werewolf', 'troublemaker', 'villager', 'villager', 'villager', 'villager'], {}, [['m1', { kind: 'troublemaker', use: true }]])
+    expect(dayView(match, 'm2').eliminationsLeft).toBe(2)
+    match = act(match, HOST, { type: 'closeVote' }, 97_000)
+    match = act(match, HOST, { type: 'continue' }, 98_000)
+    expect(dayView(match, 'm2', 98_000)).toMatchObject({ stage: 'day', eliminationsLeft: 1, vote: null })
+    match = act(match, HOST, { type: 'startVote' }, 99_000)
+    expect(dayView(match, 'm2', 99_000).vote).not.toBeNull()
+  })
+
+  it('lets only the hands-up host record the result, a random tie included', () => {
+    const day = dayWith(CLASSIC, { voting: 'handsUp' })
+    expect(tryAct(day, HOST, { type: 'startVote' }, 95_000)).toEqual({ ok: false })
+    expect(tryAct(day, 'm1', { type: 'record', choice: 3 }, 95_000)).toEqual({ ok: false })
+    expect(verdict(act(day, HOST, { type: 'record', choice: 3 }, 95_000), 'm1', 95_000)).toMatchObject({ out: 3, totals: null })
+    expect(verdict(act(day, HOST, { type: 'record', choice: 'abstain' }, 95_000), 'm1', 95_000)).toMatchObject({ out: null })
+    const tie = verdict(act(day, HOST, { type: 'recordTie', playerIds: [2, 4] }, 95_000), 'm1', 95_000)
+    expect(tie).toMatchObject({ tie: [2, 4], tieVotes: null })
+    expect([2, 4]).toContain(tie.out)
+    expect(tryAct(dayWith(CLASSIC), HOST, { type: 'record', choice: 3 }, 95_000)).toEqual({ ok: false })
   })
 })

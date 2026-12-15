@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ROLES } from './engine/roles'
-import { mostCoverTapped, WINNER_TEXT } from './announcements'
+import { describeTie, mostCoverTapped, WINNER_TEXT } from './announcements'
 import type { GameResult, LogEntry, Player } from './engine/types'
 import styles from './Werewolf.module.css'
 
@@ -19,12 +19,15 @@ function describeEntry(players: Player[], entry: LogEntry): string {
       return `${name(entry.playerId)} turned into a werewolf`
     case 'roleChange':
       return `${name(entry.playerId)} became ${ROLES[entry.to].name}`
+    case 'tieBreak':
+      return describeTie(players, entry.playerIds, entry.picked)
   }
 }
 
 function entryNight(entry: LogEntry): string {
   if (entry.kind === 'death') return entry.night !== null ? `Night ${entry.night}` : `Day ${entry.day}`
   if (entry.kind === 'roleChange') return 'Changes'
+  if (entry.kind === 'tieBreak') return `Day ${entry.day}`
   return `Night ${entry.night}`
 }
 

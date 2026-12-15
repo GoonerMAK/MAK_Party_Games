@@ -1,5 +1,5 @@
 import { ROLES } from './roles'
-import { shuffle } from './rng'
+import { nextRandom, shuffle } from './rng'
 import type {
   ActionError,
   ApplyResult,
@@ -287,6 +287,8 @@ function reduce(state: GameState, action: GameAction): void {
       return hunterShoot(state, action.targetId, action.now)
     case 'voteOut':
       return voteOut(state, action.playerId, action.now)
+    case 'voteTie':
+      return voteTie(state, action.playerIds, action.now)
   }
 }
 
@@ -963,6 +965,18 @@ function voteOut(state: GameState, playerId: PlayerId | null, _now: number): voi
     return
   }
   afterVote(state)
+}
+
+function voteTie(state: GameState, playerIds: PlayerId[], now: number): void {
+  if (state.phase.kind !== 'day') fail('wrongPhase')
+  const ids = [...new Set(playerIds)].sort((a, b) => a - b)
+  if (ids.length < 2) fail('invalidTarget')
+  for (const id of ids) requireLiving(state, id)
+  const [value, rngState] = nextRandom(state.rngState)
+  state.rngState = rngState
+  const picked = ids[Math.floor(value * ids.length)]
+  state.log.push({ kind: 'tieBreak', day: currentDay(state).day, playerIds: ids, picked })
+  voteOut(state, picked, now)
 }
 
 function afterVote(state: GameState): void {

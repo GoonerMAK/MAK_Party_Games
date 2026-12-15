@@ -84,6 +84,24 @@ test.describe('werewolf', () => {
     await expect(page.getByTestId('night-log')).toBeVisible()
   })
 
+  test('a tie is broken at random and said on screen until the next step', async ({ page }) => {
+    await openFresh(page)
+    await setUpCardsGame(page, 'classic')
+    await drawCards(page, CLASSIC)
+    await playNight(page, [[4], [0], [3], [2], [2], [2]])
+    await page.getByTestId('news-continue').click()
+
+    await page.getByTestId('vote-tie').click()
+    await page.getByTestId('vote-target-2').click()
+    await expect(page.getByTestId('vote-tie-confirm')).toBeDisabled()
+    await page.getByTestId('vote-target-3').click()
+    await page.getByTestId('vote-tie-confirm').click()
+
+    await expect(page.getByTestId('tie-notice')).toHaveText(/^Tie between Cal and Dee\. The game picked (Cal|Dee)\.$/)
+    await openGate(page, 0)
+    await expect(page.getByTestId('tie-notice')).toHaveCount(0)
+  })
+
   test('wolves win when they match the village', async ({ page }) => {
     await openFresh(page)
     await setUpCardsGame(page, 'twoWolves')
