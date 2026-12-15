@@ -17,8 +17,10 @@ export function DealScreen({ state, seat, mismatch, onSeen, onDraw, onRedeal }: 
     return (
       <section className={styles.screen}>
         <p className={styles.muted}>Your role</p>
-        <h2 data-testid="deal-role">{role.name}</h2>
-        <p data-testid="deal-role-description">{role.description}</p>
+        <div className={styles.reveal}>
+          <h2 data-testid="deal-role">{role.name}</h2>
+          <p data-testid="deal-role-description">{role.description}</p>
+        </div>
         <button type="button" className={styles.primary} data-testid="deal-seen" onClick={onSeen}>
           Got it, pass the phone
         </button>

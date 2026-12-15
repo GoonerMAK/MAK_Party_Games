@@ -5,6 +5,7 @@ import type { PlayerId, TurnInput, TurnView, WolfNote, WolfNotePreset } from './
 import { describeInfo, describeResult, NOTE_PRESETS } from './nightText'
 import type { Roster } from './nightText'
 import { formatClock } from './useNow'
+import { buzz } from '../../ui/haptics'
 import styles from './Werewolf.module.css'
 
 type NightTurnScreenProps = {
@@ -77,6 +78,7 @@ export function NightTurnScreen({ players, turn, onAct, notes = true, children }
   }
 
   function confirm() {
+    buzz('confirm')
     const first = selected[0]
     switch (kind) {
       case 'ghost':

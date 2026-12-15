@@ -11,6 +11,7 @@ import { NightChat } from './NightChatPanel'
 import type { ChatSend } from './nightChat'
 import { describeInfo, describeResult } from '../nightText'
 import { speak } from '../speak'
+import { buzz } from '../../../ui/haptics'
 import { useTheme } from '../../../ui/theme'
 import type { Theme } from '../../../ui/theme'
 import { VoteRecorder } from '../VoteRecorder'
@@ -21,7 +22,7 @@ import type { DayView, HunterShot, HunterView, MorningView, NightPlayer, NightVi
 
 function RoleCard({ role }: { role: RoleId }) {
   return (
-    <div data-testid="my-role">
+    <div className={styles.reveal} data-testid="my-role">
       <h3 data-testid="my-role-name">{ROLES[role].name}</h3>
       <p data-testid="my-role-description">{ROLES[role].description}</p>
     </div>
@@ -57,7 +58,15 @@ function AppDeal({ view, onSeen }: { view: Extract<WerewolfView, { mode: 'app' }
   }
   if (!revealed) {
     return (
-      <button type="button" className={styles.primary} onClick={() => setRevealed(true)} data-testid="deal-reveal">
+      <button
+        type="button"
+        className={styles.primary}
+        onClick={() => {
+          buzz('reveal')
+          setRevealed(true)
+        }}
+        data-testid="deal-reveal"
+      >
         Tap to see your role
       </button>
     )
@@ -89,7 +98,10 @@ function CardsDeal({ view, onDraw }: { view: Extract<WerewolfView, { mode: 'card
             type="button"
             className={view.picked === role ? styles.selected : undefined}
             aria-pressed={view.picked === role}
-            onClick={() => onDraw(role)}
+            onClick={() => {
+              buzz()
+              onDraw(role)
+            }}
             data-testid={`deal-card-option-${role}`}
           >
             {ROLES[role].name}
@@ -257,7 +269,10 @@ function RoomVote({ players, vote, isHost, offset, onVote, onClose }: {
       aria-pressed={vote.mine === choice}
       className={vote.mine === choice ? styles.selected : undefined}
       data-testid={testId}
-      onClick={() => onVote(choice)}
+      onClick={() => {
+        buzz('confirm')
+        onVote(choice)
+      }}
     >
       {label}
     </button>
@@ -484,7 +499,7 @@ export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps
 
   const title = titleOf(view)
   return (
-    <section className={styles.screen} data-testid="room-play">
+    <section key={view?.stage ?? 'starting'} className={styles.screen} data-testid="room-play">
       {title && <h2>{title}</h2>}
       {content()}
       {isHost &&

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PlayerId } from './engine/types'
+import { buzz } from '../../ui/haptics'
 import styles from './Werewolf.module.css'
 
 type HunterScreenProps = {
@@ -12,6 +13,13 @@ type HunterScreenProps = {
 
 export function HunterScreen({ players, hunterId, children, onShoot }: HunterScreenProps) {
   const [target, setTarget] = useState<PlayerId | null>(null)
+
+  function shoot() {
+    if (target === null) return
+    buzz('confirm')
+    onShoot(target)
+  }
+
   return (
     <section className={styles.screen} data-testid="hunter-screen">
       <h2>{players[hunterId].name} was the Hunter</h2>
@@ -32,7 +40,7 @@ export function HunterScreen({ players, hunterId, children, onShoot }: HunterScr
             </button>
           ))}
       </div>
-      <button type="button" className={styles.primary} data-testid="hunter-confirm" disabled={target === null} onClick={() => target !== null && onShoot(target)}>
+      <button type="button" className={styles.primary} data-testid="hunter-confirm" disabled={target === null} onClick={shoot}>
         Shoot
       </button>
     </section>

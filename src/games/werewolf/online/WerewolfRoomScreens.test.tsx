@@ -481,3 +481,32 @@ describe('WerewolfRoomPlay night chats', () => {
     expect(screen.queryByTestId('chat-messages')).not.toBeInTheDocument()
   })
 })
+
+describe('taps you can feel', () => {
+  const vibrate = vi.fn()
+  beforeEach(() => {
+    vibrate.mockClear()
+    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  })
+  afterEach(cleanup)
+
+  it('buzzes when the role is revealed, which flips in as a card', async () => {
+    renderPlay({ stage: 'deal', mode: 'app', role: 'seer', seen: false, waiting: 6 })
+    await userEvent.click(screen.getByTestId('deal-reveal'))
+    expect(vibrate).toHaveBeenCalledWith([30, 40, 30])
+    expect(screen.getByTestId('my-role').className).toMatch(/reveal/)
+  })
+
+  it('buzzes on a night choice, a vote and a hands-up result', async () => {
+    renderPlay(nightView({ turn: turn({}) }))
+    await userEvent.click(screen.getByTestId('target-0'))
+    await userEvent.click(screen.getByTestId('confirm-action'))
+    cleanup()
+    renderPlay(day({ vote: { ballots: [], closesAt: null, mine: null, canVote: true, abstain: true, players: true } }))
+    await userEvent.click(screen.getByTestId('cast-abstain'))
+    cleanup()
+    renderPlay(day({ voting: 'handsUp' }), 'm0')
+    await userEvent.click(screen.getByTestId('vote-abstain'))
+    expect(vibrate.mock.calls).toEqual([[20], [20], [20]])
+  })
+})
