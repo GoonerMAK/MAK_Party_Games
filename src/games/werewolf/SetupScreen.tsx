@@ -1,3 +1,4 @@
+import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { DEFAULT_SETTINGS, validateSetup } from './engine/engine'
 import type { DealMode, GameSetup, RoleId, Settings } from './engine/types'
@@ -35,13 +36,21 @@ export function SetupScreen({ initialNames, onStart }: SetupScreenProps) {
               data-testid={`player-name-input-${seat}`}
               onChange={(event) => setNames(names.map((n, i) => (i === seat ? event.target.value : n)))}
             />
-            <button type="button" data-testid={`remove-player-${seat}`} onClick={() => setNames(names.filter((_, i) => i !== seat))}>
-              Remove
+            <button
+              type="button"
+              className="btn-ghost btn-icon"
+              aria-label={`Remove player ${seat + 1}`}
+              title="Remove player"
+              data-testid={`remove-player-${seat}`}
+              onClick={() => setNames(names.filter((_, i) => i !== seat))}
+            >
+              <X className="size-5" aria-hidden />
             </button>
           </li>
         ))}
       </ol>
       <button type="button" data-testid="add-player" onClick={() => setNames([...names, ''])}>
+        <Plus className="size-4" aria-hidden />
         Add player
       </button>
 

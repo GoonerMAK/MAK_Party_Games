@@ -1,6 +1,8 @@
+import { Check } from 'lucide-react'
 import { useState } from 'react'
+import roomStyles from '../../../rooms/Room.module.css'
 import type { RoomScreenProps } from '../../../rooms/roomScreens'
-import { validateSetup } from '../engine/engine'
+import { MIN_PLAYERS, validateSetup } from '../engine/engine'
 import { describeError } from '../describeError'
 import { SetupFields } from '../SetupFields'
 import styles from '../Werewolf.module.css'
@@ -22,6 +24,15 @@ export function WerewolfRoomSetup({ room, you, controls }: RoomScreenProps) {
     controls.setup(next)
   }
 
+  const invited = room.players.length >= MIN_PLAYERS
+  const decked = errors.length === 0
+  const steps = [
+    { label: invited ? `${room.players.length} players in` : `Invite ${MIN_PLAYERS - room.players.length} more`, done: invited },
+    { label: 'Choose the cards', done: invited && decked },
+    { label: 'Start the game', done: false },
+  ]
+  const now = steps.findIndex((step) => !step.done)
+
   function votingOption(value: Voting, label: string) {
     return (
       <label className={styles.setting}>
@@ -40,6 +51,19 @@ export function WerewolfRoomSetup({ room, you, controls }: RoomScreenProps) {
 
   return (
     <section className={styles.screen} data-testid="room-setup">
+      <ol className={roomStyles.steps} data-testid="room-steps">
+        {steps.map((step, index) => (
+          <li
+            key={step.label}
+            className={`${roomStyles.step} ${step.done ? roomStyles.stepDone : ''} ${index === now ? roomStyles.stepNow : ''}`}
+            data-testid={`room-step-${index + 1}`}
+            data-done={step.done}
+          >
+            <span className={roomStyles.stepDot}>{step.done ? <Check className="size-4" aria-hidden /> : index + 1}</span>
+            {step.label}
+          </li>
+        ))}
+      </ol>
       <h2>Game setup</h2>
       {!isHost && host && <p className={styles.muted}>{host.name} chooses the cards and rules.</p>}
       <SetupFields

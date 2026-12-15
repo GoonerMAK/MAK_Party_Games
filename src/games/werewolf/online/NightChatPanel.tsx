@@ -1,3 +1,4 @@
+import { Send } from 'lucide-react'
 import { useState } from 'react'
 import { describeChat, nameOf, QUICK_LABELS } from '../nightText'
 import type { Roster } from '../nightText'
@@ -97,7 +98,7 @@ export function NightChat({ players, chats, onSend }: NightChatProps) {
         </div>
       )}
       <form
-        className={styles.row}
+        className="grid grid-cols-[1fr_auto] gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           sendText()
@@ -111,8 +112,8 @@ export function NightChat({ players, chats, onSend }: NightChatProps) {
           data-testid="chat-input"
           onChange={(event) => setText(event.target.value)}
         />
-        <button type="submit" data-testid="chat-send" disabled={!text.trim()}>
-          Send
+        <button type="submit" className={styles.primary} aria-label="Send" data-testid="chat-send" disabled={!text.trim()}>
+          <Send className="size-4" aria-hidden />
         </button>
       </form>
     </section>

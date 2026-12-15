@@ -11,6 +11,8 @@ import { NightChat } from './NightChatPanel'
 import type { ChatSend } from './nightChat'
 import { describeInfo, describeResult } from '../nightText'
 import { speak } from '../speak'
+import { useTheme } from '../../../ui/theme'
+import type { Theme } from '../../../ui/theme'
 import { VoteRecorder } from '../VoteRecorder'
 import { formatClock, useNow } from '../useNow'
 import styles from '../Werewolf.module.css'
@@ -423,6 +425,11 @@ function announcementOf(view: WerewolfView | null): { key: string; text: string 
   return null
 }
 
+function themeOf(view: WerewolfView | null): Theme {
+  if (!view) return null
+  return view.stage === 'deal' || view.stage === 'night' ? 'night' : 'day'
+}
+
 function titleOf(view: WerewolfView | null): string | null {
   if (!view || view.stage === 'deal') return 'Your role'
   if (view.stage === 'night') return 'Night'
@@ -436,6 +443,7 @@ export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps
   const isHost = room.hostId === you
   const announcement = announcementOf(view)
   const lastSpoken = useRef<string | null>(null)
+  useTheme(themeOf(view))
 
   useEffect(() => {
     if (!announcement || !isHost || lastSpoken.current === announcement.key) return

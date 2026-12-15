@@ -1,3 +1,4 @@
+import { ArrowRight, Smartphone, Users } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router'
@@ -24,32 +25,42 @@ export function StartRoom({ game }: { game: string }) {
 
   return (
     <section className={styles.start} data-testid="start-room">
-      <h2>Play on everyone’s phone</h2>
-      {creating ? (
-        <NameForm submitLabel="Create room" onSubmit={create} testId="create-room" />
-      ) : (
-        <button type="button" className={styles.primary} onClick={() => setCreating(true)} data-testid="play-own-phones">
-          Play on everyone’s phone
-        </button>
-      )}
-      <form className={styles.codeForm} onSubmit={joinByCode}>
-        <label className={styles.field}>
-          Have a code?
-          <input
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            maxLength={4}
-            autoCapitalize="characters"
-            autoComplete="off"
-            placeholder="WOLF"
-            data-testid="join-code-input"
-          />
-        </label>
-        <button type="submit" disabled={!isRoomCode(normalized)} data-testid="join-code-submit">
-          Join
-        </button>
-      </form>
-      <h2>Or pass one phone</h2>
+      <div className={styles.panel}>
+        <h2 className="flex items-center gap-2">
+          <Users className="size-5 text-accent-strong" aria-hidden />
+          Everyone on their own phone
+        </h2>
+        <p className={styles.muted}>Best for a group: each phone shows only its owner’s role, and the app keeps time.</p>
+        {creating ? (
+          <NameForm submitLabel="Create room" onSubmit={create} testId="create-room" />
+        ) : (
+          <button type="button" className={styles.primary} onClick={() => setCreating(true)} data-testid="play-own-phones">
+            Create a room
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        )}
+        <form className={styles.codeForm} onSubmit={joinByCode}>
+          <label className={styles.field}>
+            Joining a friend? Enter their room code
+            <input
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              maxLength={4}
+              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="WOLF"
+              data-testid="join-code-input"
+            />
+          </label>
+          <button type="submit" disabled={!isRoomCode(normalized)} data-testid="join-code-submit">
+            Join
+          </button>
+        </form>
+      </div>
+      <h2 className="flex items-center gap-2">
+        <Smartphone className="size-5 text-accent-strong" aria-hidden />
+        Or pass one phone around
+      </h2>
     </section>
   )
 }

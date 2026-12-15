@@ -1,4 +1,7 @@
+import { Moon } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useTheme } from '../../ui/theme'
+import { showToast } from '../../ui/toastStore'
 import { StartRoom } from '../../rooms/StartRoom'
 import { describeGameOver, describeMorning, describeTie } from './announcements'
 import { DayScreen } from './DayScreen'
@@ -54,6 +57,7 @@ export function WerewolfPage() {
   const now = useNow()
 
   const phase = game?.phase
+  useTheme(!phase ? null : phase.kind === 'deal' || phase.kind === 'night' ? 'night' : 'day')
   const announcement =
     game && phase?.kind === 'morning' ? describeMorning(game.players, phase.news).join(' ') : game && phase?.kind === 'over' ? describeGameOver(game.players, phase.result) : null
 
@@ -75,6 +79,7 @@ export function WerewolfPage() {
     const result = apply(game, action)
     if (!result.ok) {
       setError(result.error)
+      if (result.error !== 'cardCountMismatch') showToast(ERROR_TEXT[result.error], 'error')
       return false
     }
     saveGame(result.state, localStorage)
@@ -182,15 +187,13 @@ export function WerewolfPage() {
 
   return (
     <main className={styles.page} data-testid="werewolf-page">
-      <h1 className={styles.title}>Werewolf</h1>
+      <h1 className={styles.title}>
+        <Moon className="size-7 text-accent-strong" aria-hidden />
+        Werewolf
+      </h1>
       {tieNotice && (
         <p className={styles.result} data-testid="tie-notice">
           {tieNotice}
-        </p>
-      )}
-      {error && error !== 'cardCountMismatch' && (
-        <p className={styles.errors} role="alert">
-          {ERROR_TEXT[error]}
         </p>
       )}
       {content()}

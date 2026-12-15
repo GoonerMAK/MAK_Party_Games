@@ -1,3 +1,4 @@
+import { Crown, GripVertical, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { MemberId, PublicMember } from './protocol'
@@ -99,12 +100,24 @@ export function SeatList({ players: serverPlayers, hostId, you, canEdit, onReord
             <span role="img" className={player.online ? styles.online : styles.offline} aria-label={player.online ? 'online' : 'offline'} />
             <span className={styles.seatName}>
               {player.name}
-              {player.id === hostId && <span className={styles.tag}> host</span>}
-              {player.id === you && <span className={styles.tag}> you</span>}
+              {player.id === hostId && (
+                <span className={styles.tag}>
+                  <Crown className="mr-1 inline size-3 align-[-1px]" aria-hidden />
+                  host
+                </span>
+              )}
+              {player.id === you && <span className={styles.tag}>you</span>}
             </span>
             {canEdit && player.id !== hostId && (
-              <button type="button" className={styles.remove} onClick={() => onRemove(player.id)} data-testid={`lobby-remove-${player.id}`}>
-                Remove
+              <button
+                type="button"
+                className={styles.remove}
+                aria-label={`Remove ${player.name}`}
+                title={`Remove ${player.name}`}
+                onClick={() => onRemove(player.id)}
+                data-testid={`lobby-remove-${player.id}`}
+              >
+                <X className="size-5" aria-hidden />
               </button>
             )}
             {canEdit && (
@@ -119,7 +132,7 @@ export function SeatList({ players: serverPlayers, hostId, you, canEdit, onReord
                 onKeyDown={(event) => keyMove(event, index)}
                 data-testid={`lobby-handle-${player.id}`}
               >
-                ≡
+                <GripVertical className="size-5" aria-hidden />
               </button>
             )}
           </li>

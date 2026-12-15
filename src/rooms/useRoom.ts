@@ -8,7 +8,7 @@ export type RoomIntent = { create?: boolean; name?: string }
 export type RoomView =
   | { status: 'connecting' }
   | { status: 'needName'; error?: RoomError; removed?: boolean }
-  | { status: 'joined'; room: PublicRoom; you: MemberId; match: unknown; error?: RoomError }
+  | { status: 'joined'; room: PublicRoom; you: MemberId; match: unknown; error?: RoomError; errorId?: number }
   | { status: 'failed'; error: RoomError }
 
 const NAME_ERRORS: RoomError[] = ['needName', 'badName', 'nameTaken', 'roomFull']
@@ -35,6 +35,7 @@ export function useRoom(code: string, game: string, intent: RoomIntent, onCodeTa
   const socketRef = useRef<PartySocket | null>(null)
   const pending = useRef<RoomIntent>(intent)
   const codeTaken = useRef(onCodeTaken)
+  const errorCount = useRef(0)
 
   useEffect(() => {
     codeTaken.current = onCodeTaken
@@ -70,7 +71,9 @@ export function useRoom(code: string, game: string, intent: RoomIntent, onCodeTa
         setView((current) => ({ status: 'needName', error: error === 'needName' ? undefined : error, removed: current.status === 'needName' && current.removed }))
         return
       }
-      setView((current) => (current.status === 'joined' ? { ...current, error } : current))
+      errorCount.current += 1
+      const errorId = errorCount.current
+      setView((current) => (current.status === 'joined' ? { ...current, error, errorId } : current))
     }
 
     socket.addEventListener('open', hello)

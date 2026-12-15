@@ -1,7 +1,14 @@
+import { Minus, Plus } from 'lucide-react'
 import { balanceScore, DAY_TIMER_SECONDS, MIN_TURN_SECONDS } from './engine/engine'
 import { QUICK_PICKS, ROLE_IDS, ROLES } from './engine/roles'
-import type { DealMode, RoleId, Settings } from './engine/types'
+import type { DealMode, RoleId, Settings, Team } from './engine/types'
 import styles from './Werewolf.module.css'
+
+const TEAMS: { team: Team; label: string }[] = [
+  { team: 'village', label: 'Village' },
+  { team: 'wolves', label: 'Wolves' },
+  { team: 'alone', label: 'On their own' },
+]
 
 type SetupFieldsProps = {
   deck: RoleId[]
@@ -50,34 +57,49 @@ export function SetupFields({ deck, settings, dealMode, readOnly = false, showMi
       <h2>
         Deck ({deck.length}) · Balance <span data-testid="balance-score">{formatScore(balanceScore(deck))}</span>
       </h2>
-      <ul className={styles.roles}>
-        {ROLE_IDS.map((role) => (
-          <li key={role} className={styles.roleRow}>
-            <span className={styles.roleName}>
-              {ROLES[role].name} <small>({ROLES[role].weight > 0 ? '+' : ''}{ROLES[role].weight})</small>
-            </span>
-            <button
-              type="button"
-              disabled={readOnly}
-              aria-label={`Remove ${ROLES[role].name}`}
-              data-testid={`role-remove-${role}`}
-              onClick={() => onDeck?.(withCount(deck, role, -1))}
-            >
-              −
-            </button>
-            <span data-testid={`role-count-${role}`}>{count(role)}</span>
-            <button
-              type="button"
-              disabled={readOnly}
-              aria-label={`Add ${ROLES[role].name}`}
-              data-testid={`role-add-${role}`}
-              onClick={() => onDeck?.(withCount(deck, role, 1))}
-            >
-              +
-            </button>
-          </li>
-        ))}
-      </ul>
+      {TEAMS.map(({ team, label }) => {
+        const roles = ROLE_IDS.filter((role) => ROLES[role].team === team)
+        const picked = roles.reduce((sum, role) => sum + count(role), 0)
+        return (
+          <section key={team} className={styles.notes} data-testid={`team-${team}`}>
+            <h3>
+              {label} <span className={styles.muted}>· {picked} in deck</span>
+            </h3>
+            <ul className={styles.roles}>
+              {roles.map((role) => (
+                <li key={role} className={`${styles.roleRow} ${count(role) > 0 ? styles.roleOn : ''}`}>
+                  <span className={styles.roleName}>
+                    {ROLES[role].name} <small className={styles.muted}>({ROLES[role].weight > 0 ? '+' : ''}{ROLES[role].weight})</small>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    disabled={readOnly || count(role) === 0}
+                    aria-label={`Remove ${ROLES[role].name}`}
+                    data-testid={`role-remove-${role}`}
+                    onClick={() => onDeck?.(withCount(deck, role, -1))}
+                  >
+                    <Minus className="size-4" aria-hidden />
+                  </button>
+                  <span className="font-semibold tabular-nums" data-testid={`role-count-${role}`}>
+                    {count(role)}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    disabled={readOnly}
+                    aria-label={`Add ${ROLES[role].name}`}
+                    data-testid={`role-add-${role}`}
+                    onClick={() => onDeck?.(withCount(deck, role, 1))}
+                  >
+                    <Plus className="size-4" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      })}
 
       <h2>Settings</h2>
       <label className={styles.setting}>
