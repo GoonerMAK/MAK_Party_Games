@@ -215,7 +215,7 @@ describe('night on every phone', () => {
     expect(nightOf(match, 'm0', 1500).lockAt).toBeNull()
     match = act(match, 'm1', night({ kind: 'wolfKill', targetIds: [3], note: { kind: 'preset', preset: 'kill', targetId: 3 } }), 2000)
     expect(nightOf(match, 'm0', 2000).lockAt).toBe(5000)
-    expect(nightOf(match, 'm0', 2000).turn?.info).toContainEqual({ kind: 'wolfNotes', notes: [{ playerId: 1, note: { kind: 'preset', preset: 'kill', targetId: 3 } }] })
+    expect(nightOf(match, 'm0', 2000).turn?.info.some((info) => info.kind === 'wolfNotes')).toBe(false)
 
     match = act(match, 'm0', night({ kind: 'wolfKill', targetIds: [4] }), 3000)
     expect(nightOf(match, 'm0', 3000).lockAt).toBeNull()
@@ -283,10 +283,10 @@ describe('night on every phone', () => {
     expect(tryAct(match, 'm1', night({ kind: 'witch', heal: true, poisonTargetId: null }), 91_000)).toEqual({ ok: false })
   })
 
-  it('stores a wolf note trimmed and refuses one that is too long', () => {
+  it('drops a wolf note in rooms, where the chat replaces it, and refuses one that is too long', () => {
     const padded = night({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x' + ' '.repeat(1_000_000) } })
     const match = act(nightWith(CLASSIC), 'm0', padded, 1000)
-    expect(match.night?.inputs[0]).toEqual({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x' } })
+    expect(match.night?.inputs[0]).toEqual({ kind: 'wolfKill', targetIds: [2] })
     const long = night({ kind: 'wolfKill', targetIds: [2], note: { kind: 'text', text: 'x'.repeat(141) } })
     expect(tryAct(nightWith(CLASSIC), 'm0', long, 1000)).toEqual({ ok: false })
   })
@@ -574,5 +574,95 @@ describe('voting', () => {
     expect(tie).toMatchObject({ tie: [2, 4], tieVotes: null })
     expect([2, 4]).toContain(tie.out)
     expect(tryAct(dayWith(CLASSIC), HOST, { type: 'record', choice: 3 }, 95_000)).toEqual({ ok: false })
+  })
+})
+
+describe('night chats', () => {
+  const NAMES = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay']
+  const night = (input: unknown) => ({ type: 'night', input })
+  const say = (room: string, text: string) => ({ type: 'chat', room, body: { kind: 'text', text } })
+  const quick = (room: string, q: string, targetId?: number) => ({ type: 'chat', room, body: { kind: 'quick', quick: q, targetId } })
+  const chats = (match: WerewolfMatch, id: string) => (view(match, id, 1000) as NightView).chats
+
+  function nightWith(deck: RoleId[], patch: Partial<WerewolfDraft> = {}): WerewolfMatch {
+    const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
+    const start = werewolfRoom.start(draft({ deck, dealMode: 'cards', ...patch }), seats, 7)
+    return deck.reduce((match, role, i) => act(match, `m${i}`, { type: 'draw', role }), start)
+  }
+
+  const PACK: RoleId[] = ['werewolf', 'werewolf', 'seer', 'villager', 'villager', 'villager']
+
+  it('lets the pack talk and tap quick messages, and no other phone sees it', () => {
+    let match = nightWith(PACK)
+    match = act(match, 'm0', say('wolves', '  Eve is the Seer  '), 1000)
+    match = act(match, 'm1', quick('wolves', 'kill', 4), 1000)
+    match = act(match, 'm1', quick('wolves', 'iAmSuspected'), 1000)
+    expect(chats(match, 'm0')).toEqual([
+      {
+        room: 'wolves',
+        messages: [
+          { room: 'wolves', night: 1, from: 0, body: { kind: 'text', text: 'Eve is the Seer' } },
+          { room: 'wolves', night: 1, from: 1, body: { kind: 'quick', quick: 'kill', targetId: 4 } },
+          { room: 'wolves', night: 1, from: 1, body: { kind: 'quick', quick: 'iAmSuspected' } },
+        ],
+      },
+    ])
+    for (const id of ['m2', 'm3', 'watcher']) {
+      expect(chats(match, id)).toEqual([])
+      expect(JSON.stringify(view(match, id, 1000))).not.toContain('Seer  ')
+      expect(JSON.stringify(view(match, id, 1000))).not.toContain('iAmSuspected')
+    }
+    expect(tryAct(match, 'm3', say('wolves', 'hi'), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm3', say('lovers', 'hi'), 1000)).toEqual({ ok: false })
+  })
+
+  it('refuses long, empty and off-list messages, dead targets, and more than 30 a night', () => {
+    let match = nightWith(PACK)
+    expect(tryAct(match, 'm0', say('wolves', 'x'.repeat(141)), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm0', say('wolves', '   '), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm0', quick('wolves', 'shareRole'), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm0', quick('wolves', 'iAmSuspected', 3), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm0', quick('wolves', 'kill', 9), 1000)).toEqual({ ok: false })
+    for (let i = 0; i < 30; i++) match = act(match, 'm0', say('wolves', `m${i}`), 1000)
+    expect(tryAct(match, 'm0', say('wolves', 'one more'), 1000)).toEqual({ ok: false })
+    expect(tryAct(match, 'm1', say('wolves', 'my turn'), 1000).ok).toBe(true)
+  })
+
+  it('opens a lovers’ chat as soon as Cupid picks, with a true role share, and lets a wolf lover switch chats', () => {
+    let match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'])
+    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [0, 3] }), 1000)
+    expect(chats(match, 'm0').map((chat) => chat.room)).toEqual(['wolves', 'lovers'])
+    expect(chats(match, 'm3').map((chat) => chat.room)).toEqual(['lovers'])
+    expect(chats(match, 'm1')).toEqual([])
+    match = act(match, 'm3', quick('lovers', 'shareRole'), 1000)
+    match = act(match, 'm0', quick('lovers', 'trustMe'), 1000)
+    expect(chats(match, 'm3')[0].messages.map((message) => message.body)).toEqual([
+      { kind: 'role', role: 'villager' },
+      { kind: 'quick', quick: 'trustMe' },
+    ])
+    expect(chats(match, 'm0')[0].messages).toEqual([])
+  })
+
+  it('lets Cupid pick themself as a lover', () => {
+    let match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'])
+    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [1, 4] }), 1000)
+    expect(chats(match, 'm1').map((chat) => chat.room)).toEqual(['lovers'])
+  })
+
+  it('closes by day, keeps the history for the next night, and shuts out dead wolves', () => {
+    let match = nightWith(PACK, { voting: 'handsUp' })
+    match = act(match, 'm1', say('wolves', 'night one'), 1000)
+    match = act(match, 'm0', night({ kind: 'wolfKill', targetIds: [3] }), 1000)
+    match = act(match, 'm1', night({ kind: 'wolfKill', targetIds: [3] }), 1000)
+    match = werewolfRoom.tick(match, 90_000)
+    match = act(match, HOST, { type: 'continue' }, 91_000)
+    expect(JSON.stringify(view(match, 'm0', 91_000))).not.toContain('night one')
+    expect(tryAct(match, 'm0', say('wolves', 'by day'), 91_000)).toEqual({ ok: false })
+    match = act(match, HOST, { type: 'record', choice: 1 }, 92_000)
+    match = act(match, HOST, { type: 'continue' }, 93_000)
+    expect(view(match, 'm0', 93_000)).toMatchObject({ stage: 'night', night: 2 })
+    expect(chats(match, 'm0')[0].messages).toEqual([{ room: 'wolves', night: 1, from: 1, body: { kind: 'text', text: 'night one' } }])
+    expect(chats(match, 'm1')).toEqual([])
+    expect(tryAct(match, 'm1', say('wolves', 'from the grave'), 94_000)).toEqual({ ok: false })
   })
 })

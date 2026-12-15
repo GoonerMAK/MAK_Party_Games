@@ -137,6 +137,7 @@ function nightView(patch: Partial<NightView> = {}): NightView {
     news: [],
     lockAt: null,
     witch: null,
+    chats: [],
     ...patch,
   }
 }
@@ -433,5 +434,50 @@ describe('WerewolfRoomPlay voting', () => {
     cleanup()
     renderPlay({ ...verdict, out: null, tie: null, totals: [{ choice: 'abstain', votes: 3 }] })
     expect(screen.getByTestId('verdict')).toHaveTextContent('The village abstained. Nobody is out.')
+  })
+})
+
+describe('WerewolfRoomPlay night chats', () => {
+  afterEach(cleanup)
+
+  const wolves = {
+    room: 'wolves' as const,
+    messages: [
+      { room: 'wolves' as const, night: 1, from: 0, body: { kind: 'text' as const, text: 'Eve is the Seer' } },
+      { room: 'wolves' as const, night: 1, from: 5, body: { kind: 'quick' as const, quick: 'kill' as const, targetId: 4 } },
+    ],
+  }
+  const lovers = { room: 'lovers' as const, messages: [{ room: 'lovers' as const, night: 1, from: 3, body: { kind: 'role' as const, role: 'seer' as RoleId } }] }
+
+  it('shows the pack’s messages and sends text and quick taps, with no note box', async () => {
+    const c = renderPlay(nightView({ role: 'werewolf', chats: [wolves], turn: turn({ role: 'werewolf', allowed: ['wolfKill'] }) }))
+    expect(screen.getByTestId('chat-messages')).toHaveTextContent('N1 Ann: Eve is the Seer')
+    expect(screen.getByTestId('chat-messages')).toHaveTextContent('N1 Fay: Kill: Eve')
+    expect(screen.queryByTestId('wolf-note-text')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('chat-quick-shareRole')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByTestId('chat-input'), 'Go for Cal{Enter}')
+    await userEvent.click(screen.getByTestId('chat-quick-followMyPick'))
+    await userEvent.click(screen.getByTestId('chat-quick-notThem'))
+    await userEvent.click(screen.getByTestId('chat-target-2'))
+    expect(vi.mocked(c.act).mock.calls.map(([action]) => action)).toEqual([
+      { type: 'chat', room: 'wolves', body: { kind: 'text', text: 'Go for Cal' } },
+      { type: 'chat', room: 'wolves', body: { kind: 'quick', quick: 'followMyPick' } },
+      { type: 'chat', room: 'wolves', body: { kind: 'quick', quick: 'notThem', targetId: 2 } },
+    ])
+    expect(screen.getByTestId('chat-input')).toHaveValue('')
+  })
+
+  it('lets a wolf who is a lover switch chats, and shows a shared role', async () => {
+    const c = renderPlay(nightView({ role: 'werewolf', acted: true, chats: [wolves, lovers] }))
+    expect(screen.getByTestId('chat-wolves')).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('chat-tab-lovers'))
+    expect(screen.getByTestId('chat-messages')).toHaveTextContent("N1 Dee: I'm the Seer.")
+    await userEvent.click(screen.getByTestId('chat-quick-shareRole'))
+    expect(c.act).toHaveBeenCalledWith({ type: 'chat', room: 'lovers', body: { kind: 'quick', quick: 'shareRole' } })
+  })
+
+  it('shows no chat to anyone outside it', () => {
+    renderPlay(nightView({ role: 'villager', acted: true }))
+    expect(screen.queryByTestId('chat-messages')).not.toBeInTheDocument()
   })
 })

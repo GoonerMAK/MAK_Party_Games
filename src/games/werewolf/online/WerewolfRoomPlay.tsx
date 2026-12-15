@@ -7,6 +7,8 @@ import { GameOverScreen } from '../GameOverScreen'
 import { HunterScreen } from '../HunterScreen'
 import { MorningScreen } from '../MorningScreen'
 import { NightTurnScreen } from '../NightTurnScreen'
+import { NightChat } from './NightChatPanel'
+import type { ChatSend } from './nightChat'
 import { describeInfo, describeResult } from '../nightText'
 import { speak } from '../speak'
 import { VoteRecorder } from '../VoteRecorder'
@@ -107,14 +109,14 @@ function useServerOffset(serverNow: number): number {
   return offset
 }
 
-function RoomNight({ view, onAct }: { view: NightView; onAct: (input: TurnInput) => void }) {
+function RoomNight({ view, onAct, onChat }: { view: NightView; onAct: (input: TurnInput) => void; onChat: (send: ChatSend) => void }) {
   const offset = useServerOffset(view.now)
 
   function body() {
     if (!view.role) return <p className={styles.muted}>The village sleeps. You’re watching.</p>
     if (view.witch) {
       return (
-        <NightTurnScreen key="witch" players={view.players} turn={view.witch.turn} onAct={onAct}>
+        <NightTurnScreen key="witch" players={view.players} turn={view.witch.turn} onAct={onAct} notes={false}>
           <Countdown until={view.witch.endsAt} offset={offset} testId="witch-clock">
             {(left) => `${left} left to decide`}
           </Countdown>
@@ -123,7 +125,7 @@ function RoomNight({ view, onAct }: { view: NightView; onAct: (input: TurnInput)
     }
     if (view.turn) {
       return (
-        <NightTurnScreen key="turn" players={view.players} turn={view.turn} onAct={onAct}>
+        <NightTurnScreen key="turn" players={view.players} turn={view.turn} onAct={onAct} notes={false}>
           {view.lockAt !== null && (
             <Countdown until={view.lockAt} offset={offset} testId="wolf-lock">
               {(left) => `The pack agrees. Locking in ${left}.`}
@@ -160,6 +162,7 @@ function RoomNight({ view, onAct }: { view: NightView; onAct: (input: TurnInput)
         {(left) => `Night ${view.night} · ${left}`}
       </Countdown>
       {body()}
+      <NightChat players={view.players} chats={view.chats} onSend={onChat} />
     </>
   )
 }
@@ -444,7 +447,7 @@ export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps
     if (!view) return <p className={styles.muted}>Starting…</p>
     switch (view.stage) {
       case 'night':
-        return <RoomNight view={view} onAct={(input) => controls.act({ type: 'night', input })} />
+        return <RoomNight view={view} onAct={(input) => controls.act({ type: 'night', input })} onChat={(send) => controls.act({ type: 'chat', ...send })} />
       case 'morning':
       case 'hunter':
       case 'day':
