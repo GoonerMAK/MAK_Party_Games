@@ -1,7 +1,7 @@
 import type { MemberId } from '../../../rooms/protocol'
 import type { ShownDeath, ShownNews } from '../announcements'
 import type { ActResult, RoomGame, Seat } from '../../../rooms/roomGame'
-import { apply, createGame, DEFAULT_SETTINGS, todaysRestrictions, validateSetup } from '../engine/engine'
+import { apply, createGame, DAY_TIMER_SECONDS, DEFAULT_SETTINGS, todaysRestrictions, validateSetup } from '../engine/engine'
 import { ROLE_IDS, ROLES } from '../engine/roles'
 import type {
   DealMode,
@@ -28,7 +28,6 @@ export type Voting = 'phones' | 'handsUp'
 
 export const MIN_NIGHT_SECONDS = { min: 5, max: 120, initial: 15 }
 export const NIGHT_TIMER_SECONDS = { min: 30, max: 300, initial: 90 }
-export const DAY_TIMER_SECONDS = { min: 30, max: 1800 }
 export const MORNING_AUTO_MS = 15_000
 export const HUNTER_MS = 30_000
 export const TIMER_STEP_MS = 60_000

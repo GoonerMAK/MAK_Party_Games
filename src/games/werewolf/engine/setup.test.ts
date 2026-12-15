@@ -67,7 +67,26 @@ describe('validateSetup', () => {
 
   it('reports more than six werewolves', () => {
     const deck: RoleId[] = [...Array<RoleId>(7).fill('werewolf'), ...Array<RoleId>(5).fill('villager')]
-    expect(validateSetup(makeSetup(deck))).toEqual([{ kind: 'tooMany', role: 'werewolf', max: 6, actual: 7 }])
+    expect(validateSetup(makeSetup(deck))).toEqual([
+      { kind: 'tooMany', role: 'werewolf', max: 6, actual: 7 },
+      { kind: 'tooManyWolves', wolves: 7, others: 5 },
+    ])
+  })
+
+  it('refuses a deck where the wolves already match everyone else', () => {
+    expect(validateSetup(makeSetup(['werewolf', 'werewolf', 'werewolf', 'werewolf', 'werewolf']))).toEqual([{ kind: 'tooManyWolves', wolves: 5, others: 0 }])
+    expect(validateSetup(makeSetup(['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager']))).toEqual([{ kind: 'tooManyWolves', wolves: 3, others: 3 }])
+    expect(validateSetup(makeSetup(['werewolf', 'werewolf', 'villager', 'villager', 'villager']))).toEqual([])
+  })
+
+  it('refuses a minimum turn or day timer outside its range', () => {
+    const deck: RoleId[] = ['werewolf', 'seer', 'villager', 'villager', 'villager']
+    const minTurn = { kind: 'badSetting', setting: 'minTurnSeconds', min: 1, max: 60 }
+    expect(validateSetup(makeSetup(deck, { settings: { minTurnSeconds: 0 } }))).toEqual([minTurn])
+    expect(validateSetup(makeSetup(deck, { settings: { minTurnSeconds: -5 } }))).toEqual([minTurn])
+    expect(validateSetup(makeSetup(deck, { settings: { minTurnSeconds: 1.5 } }))).toEqual([minTurn])
+    expect(validateSetup(makeSetup(deck, { settings: { dayTimerSeconds: 10 } }))).toEqual([{ kind: 'badSetting', setting: 'dayTimerSeconds', min: 30, max: 1800 }])
+    expect(validateSetup(makeSetup(deck, { settings: { minTurnSeconds: 1, dayTimerSeconds: 30 } }))).toEqual([])
   })
 
   it('reports a deck with no wolves', () => {

@@ -67,6 +67,8 @@ export type DeckError =
   | { kind: 'deckSize'; players: number; deck: number }
   | { kind: 'tooMany'; role: RoleId; max: number; actual: number }
   | { kind: 'noWolves' }
+  | { kind: 'tooManyWolves'; wolves: number; others: number }
+  | { kind: 'badSetting'; setting: 'minTurnSeconds' | 'dayTimerSeconds'; min: number; max: number }
   | { kind: 'duplicateName'; name: string }
   | { kind: 'emptyName'; seat: number }
 
@@ -121,7 +123,7 @@ export type TurnInfo =
   | { kind: 'wolfNotes'; notes: { playerId: PlayerId; note: WolfNote }[] }
   | { kind: 'wolfKillCount'; count: number }
   | { kind: 'wolvesCannotHunt' }
-  | { kind: 'witchVictims'; playerIds: PlayerId[] }
+  | { kind: 'witchVictims'; playerIds: PlayerId[]; canHeal: boolean; canPoison: boolean }
   | { kind: 'becameRole'; role: RoleId }
   | { kind: 'inCult' }
 

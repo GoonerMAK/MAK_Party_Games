@@ -34,6 +34,12 @@ function killCount(turn: TurnView): number {
   return info && info.kind === 'wolfKillCount' ? info.count : 1
 }
 
+function potions(turn: TurnView): { heal: boolean; poison: boolean } {
+  const info = turn.info.find((i) => i.kind === 'witchVictims')
+  if (!info || info.kind !== 'witchVictims') return { heal: false, poison: false }
+  return { heal: info.canHeal && info.playerIds.length > 0, poison: info.canPoison }
+}
+
 function targetsFor(players: Roster, turn: TurnView, kind: TurnInput['kind']): Roster {
   const alive = players.filter((p) => p.alive)
   if (kind === 'wolfKill') return alive.filter((p) => !packIds(turn).includes(p.id))
@@ -50,6 +56,7 @@ export function NightTurnScreen({ players, turn, onAct, children }: NightTurnScr
   const [notePreset, setNotePreset] = useState<WolfNotePreset | null>(null)
   const [noteText, setNoteText] = useState('')
 
+  const available = potions(turn)
   const needsLetter = kind === 'ghost' || kind === 'deadCover'
   const maxTargets = kind === 'wolfKill' ? killCount(turn) : (TARGET_COUNT[kind] ?? 1)
   const showTargets = !needsLetter && kind !== 'troublemaker' && (kind !== 'witch' || poison)
@@ -121,12 +128,16 @@ export function NightTurnScreen({ players, turn, onAct, children }: NightTurnScr
           <p>{promptFor(kind, maxTargets)}</p>
           {kind === 'witch' && (
             <div className={styles.row}>
-              <button type="button" aria-pressed={heal} data-testid="witch-heal" onClick={() => setHeal(!heal)}>
-                {heal ? '✓ Heal' : 'Heal'}
-              </button>
-              <button type="button" aria-pressed={poison} data-testid="witch-poison" onClick={() => setPoison(!poison)}>
-                {poison ? '✓ Poison' : 'Poison'}
-              </button>
+              {available.heal && (
+                <button type="button" aria-pressed={heal} data-testid="witch-heal" onClick={() => setHeal(!heal)}>
+                  {heal ? '✓ Heal' : 'Heal'}
+                </button>
+              )}
+              {available.poison && (
+                <button type="button" aria-pressed={poison} data-testid="witch-poison" onClick={() => setPoison(!poison)}>
+                  {poison ? '✓ Poison' : 'Poison'}
+                </button>
+              )}
             </div>
           )}
           {needsLetter && (

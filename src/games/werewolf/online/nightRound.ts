@@ -3,6 +3,7 @@ import type { GameState, PlayerId, TurnInfo, TurnInput, TurnResult, TurnView, Wo
 
 export const WOLF_LOCK_MS = 3000
 export const WITCH_EXTRA_MS = 30_000
+export const NOTE_MAX_LENGTH = 140
 
 export type NightRound = {
   night: number
@@ -18,6 +19,7 @@ export type NightRound = {
   news: TurnInfo[][]
   lockAt: number | null
   witchInput: TurnInput | null
+  witchReadyAt: number | null
   firstLapFed: boolean
 }
 
@@ -45,6 +47,7 @@ export function startRound(game: GameState, now: number, timing: NightTiming): N
     news: game.players.map(() => []),
     lockAt: null,
     witchInput: null,
+    witchReadyAt: null,
     firstLapFed: false,
   }
 }
@@ -55,7 +58,8 @@ export function wolvesDoneAt(round: NightRound): number {
 }
 
 export function witchEndsAt(round: NightRound): number {
-  return Math.min(wolvesDoneAt(round) + WITCH_EXTRA_MS, round.endsAt)
+  const ready = Math.max(wolvesDoneAt(round), round.witchReadyAt ?? round.deadline)
+  return Math.min(ready + WITCH_EXTRA_MS, round.endsAt)
 }
 
 export function witchOpen(round: NightRound, now: number): boolean {
@@ -115,12 +119,15 @@ export function submit(game: GameState, round: NightRound, playerId: PlayerId, i
     inputs: round.inputs.map((current, id) => (id === playerId ? input : current)),
     results: round.results.map((current, id) => (id === playerId ? preview.result : current)),
     news: newsFor(input, round),
+    witchReadyAt: playerId === round.witch ? now : round.witchReadyAt,
   }
 }
 
 export function submitWitch(game: GameState, round: NightRound, playerId: PlayerId, input: TurnInput, now: number): NightRound | null {
   if (playerId !== round.witch || input.kind !== 'witch' || !witchOpen(round, now)) return null
-  if (!previewAct(game, playerId, input, 2).ok) return null
+  if (input.heal && agreedVictims(round).length === 0) return null
+  if (!previewAct(game, playerId, { ...input, heal: false }, 2).ok) return null
+  if (input.heal && witchTurn(game, round)?.info.some((item) => item.kind === 'witchVictims' && !item.canHeal)) return null
   return { ...round, witchInput: input }
 }
 
@@ -181,8 +188,11 @@ export function witchTurn(game: GameState, round: NightRound): TurnView | null {
   if (round.witch === null) return null
   const turn = turnFor(game, round.witch, 2)
   if (!turn) return null
-  const victims = round.firstLapFed ? turn.info : [{ kind: 'witchVictims' as const, playerIds: agreedVictims(round) }]
-  return { ...turn, info: victims.filter((item) => item.kind === 'witchVictims'), started: true }
+  const info = turn.info.flatMap((item) => {
+    if (item.kind !== 'witchVictims') return []
+    return [round.firstLapFed ? item : { ...item, playerIds: agreedVictims(round) }]
+  })
+  return { ...turn, info, started: true }
 }
 
 function agreedVictims(round: NightRound): PlayerId[] {
@@ -206,7 +216,10 @@ function parseNote(value: unknown): WolfNote | undefined | null {
   if (value === undefined) return undefined
   if (typeof value !== 'object' || value === null) return null
   const raw = value as Record<string, unknown>
-  if (raw.kind === 'text') return typeof raw.text === 'string' ? { kind: 'text', text: raw.text } : null
+  if (raw.kind === 'text') {
+    const text = typeof raw.text === 'string' ? raw.text.trim() : ''
+    return text.length >= 1 && text.length <= NOTE_MAX_LENGTH ? { kind: 'text', text } : null
+  }
   if (raw.kind !== 'preset' || !NOTE_PRESETS.includes(raw.preset as WolfNotePreset)) return null
   if (raw.targetId === undefined) return { kind: 'preset', preset: raw.preset as WolfNotePreset }
   return isId(raw.targetId) ? { kind: 'preset', preset: raw.preset as WolfNotePreset, targetId: raw.targetId } : null

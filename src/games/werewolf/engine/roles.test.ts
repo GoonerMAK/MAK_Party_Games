@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bless, cult, cupid, dopp, Game, guard, kill, killWithNote, pi, spell, trouble } from './test/helpers'
+import { bless, cult, cupid, dopp, Game, ghost, guard, kill, killWithNote, pi, spell, trouble, witch } from './test/helpers'
 import type { RoleId, TurnInput } from './types'
 
 const WOLF_KILLS_4: [0, ReturnType<typeof kill>] = [0, kill(4)]
@@ -374,7 +374,7 @@ describe('witch', () => {
     expect(game.until(1, { acts: [[0, kill(2)]] }).allowed).toEqual(['cover'])
     const view = game.until(1, { lap: 2 })
     expect(view.allowed).toEqual(['witch'])
-    expect(view.info).toContainEqual({ kind: 'witchVictims', playerIds: [2] })
+    expect(view.info).toContainEqual({ kind: 'witchVictims', playerIds: [2], canHeal: true, canPoison: true })
   })
 
   it('lap 2 has the same people in the same order, others get cover', () => {
@@ -460,10 +460,34 @@ describe('dead players and the Ghost', () => {
     expect(act(game, { kind: 'deadCover', letter: '7' }).ok).toBe(false)
   })
 
-  it('dead players are skipped when roles are revealed on death', () => {
+  it('dead players are skipped when roles are revealed on death, except the Ghost', () => {
     const game = Game.cards(deck, { settings: { revealRoleOnDeath: true } })
     game.nextNight([[0, kill(2)]])
-    game.playNight([[0, kill(3)]])
-    expect(game.turns.filter((t) => t.night === 2).map((t) => t.playerId)).toEqual([0, 3, 4, 5])
+    game.playNight([[0, kill(3)], [1, ghost('k')]])
+    expect(game.turns.filter((t) => t.night === 2).map((t) => t.playerId)).toEqual([0, 1, 3, 4, 5])
+    expect(game.news().ghostLetter).toBe('K')
+  })
+})
+
+describe('review fixes', () => {
+  it('the Spellcaster falls back to a cover tap once everyone left has been silenced', () => {
+    const game = Game.cards(['werewolf', 'spellcaster', 'villager', 'villager', 'villager', 'villager', 'villager'], { settings: { wolvesKillNight1: false } })
+    game.playNight([[1, spell(0)]])
+    game.cont()
+    game.vote(null)
+    for (const [silence, victim] of [[2, 5], [3, 6], [4, 2]]) {
+      game.playNight([[1, spell(silence)], [0, kill(victim)]])
+      game.cont()
+      game.vote(null)
+    }
+    expect(game.until(1, { acts: [[0, kill(3)]] }).allowed).toEqual(['cover'])
+  })
+
+  it('the Witch can’t heal on a night with no victims, and her turn says which potions are left', () => {
+    const game = Game.cards(['werewolf', 'witch', 'villager', 'villager', 'villager'], { settings: { wolvesKillNight1: false } })
+    const view = game.until(1, { lap: 2 })
+    expect(view.info).toContainEqual({ kind: 'witchVictims', playerIds: [], canHeal: true, canPoison: true })
+    game.begin()
+    expect(game.act(witch(true))).toEqual({ ok: false, error: 'notAllowed' })
   })
 })

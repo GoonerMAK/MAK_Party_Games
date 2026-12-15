@@ -25,6 +25,8 @@ import type {
 
 export const MIN_PLAYERS = 5
 export const MAX_PLAYERS = 20
+export const MIN_TURN_SECONDS = { min: 1, max: 60 }
+export const DAY_TIMER_SECONDS = { min: 30, max: 1800 }
 
 export const DEFAULT_SETTINGS: Settings = {
   wolvesKillNight1: true,
@@ -152,7 +154,13 @@ export function validateSetup(setup: GameSetup): DeckError[] {
     const max = ROLES[role].maxCount
     if (count > max) errors.push({ kind: 'tooMany', role, max, actual: count })
   }
-  if (!setup.deck.some(isPackRole)) errors.push({ kind: 'noWolves' })
+  const wolves = setup.deck.filter(isPackRole).length
+  if (wolves === 0) errors.push({ kind: 'noWolves' })
+  else if (wolves >= setup.deck.length - wolves) errors.push({ kind: 'tooManyWolves', wolves, others: setup.deck.length - wolves })
+  for (const [setting, range] of [['minTurnSeconds', MIN_TURN_SECONDS], ['dayTimerSeconds', DAY_TIMER_SECONDS]] as const) {
+    const value = setup.settings[setting]
+    if (!Number.isInteger(value) || value < range.min || value > range.max) errors.push({ kind: 'badSetting', setting, ...range })
+  }
   return errors
 }
 
@@ -335,7 +343,7 @@ function deadTakeTurns(state: GameState): boolean {
 function startNight(state: GameState, night: number): void {
   const internal = internalOf(state)
   const record = emptyNight()
-  record.order = state.players.filter((p) => p.alive || deadTakeTurns(state)).map((p) => p.id)
+  record.order = state.players.filter((p) => p.alive || p.role === 'ghost' || deadTakeTurns(state)).map((p) => p.id)
   record.wolfKillCount = internal.nextWolfKillCount
   record.wolvesCannotHunt = internal.nextWolvesCannotHunt
   internal.nextWolfKillCount = 1
@@ -402,7 +410,7 @@ function allowedFor(state: GameState, player: Player, night: number, lap: 1 | 2)
     case 'oldHag':
       return ['oldHag']
     case 'spellcaster':
-      return ['spellcaster']
+      return canCast(state, player) ? ['spellcaster'] : ['cover']
     case 'cultLeader':
       return ['cultLeader']
     case 'pi':
@@ -420,6 +428,11 @@ function allowedFor(state: GameState, player: Player, night: number, lap: 1 | 2)
     default:
       return ['cover']
   }
+}
+
+function canCast(state: GameState, caster: Player): boolean {
+  const used = internalOf(state).spellcasterHistory
+  return living(state).some((p) => p.id !== caster.id && !used.includes(p.id))
 }
 
 function infoFor(state: GameState, player: Player, night: number, lap: 1 | 2): TurnInfo[] {
@@ -445,7 +458,7 @@ function infoFor(state: GameState, player: Player, night: number, lap: 1 | 2): T
     }
   }
   if (lap === 2 && player.alive && player.role === 'witch' && allowedFor(state, player, night, lap).includes('witch')) {
-    info.push({ kind: 'witchVictims', playerIds: [...record.victims] })
+    info.push({ kind: 'witchVictims', playerIds: [...record.victims], canHeal: !internal.witchHealUsed, canPoison: !internal.witchPoisonUsed })
   }
   info.push(...(internal.pendingInfo[player.id] ?? []))
   return info
@@ -616,6 +629,7 @@ function act(state: GameState, input: TurnInput): void {
     }
     case 'witch': {
       if (input.heal && internal.witchHealUsed) fail('oneUseSpent')
+      if (input.heal && record.victims.length === 0) fail('notAllowed')
       if (input.poisonTargetId !== null) {
         if (internal.witchPoisonUsed) fail('oneUseSpent')
         requireOther(state, actor, input.poisonTargetId)
@@ -842,7 +856,7 @@ function dawn(state: GameState, night: number): void {
     ghostLetter: record.ghostLetter,
     wolvesCannotHuntTonight: internal.nextWolvesCannotHunt,
   }
-  const result = checkWin(state)
+  const result = internal.pendingHunters.length > 0 ? null : checkWin(state)
   if (result) {
     state.phase = { kind: 'over', result }
     return
@@ -903,12 +917,12 @@ function hunterShoot(state: GameState, targetId: PlayerId | null, now: number): 
   }
   if (targetId !== null) kill(state, batch, targetId, 'hunter')
   afterDeaths(state)
+  if (startHunter(state, phase.then)) return
   const result = checkWin(state)
   if (result) {
     state.phase = { kind: 'over', result }
     return
   }
-  if (startHunter(state, phase.then)) return
   if (phase.then === 'day') {
     enterDay(state, internalOf(state).currentNight, now)
     return
@@ -942,12 +956,12 @@ function voteOut(state: GameState, playerId: PlayerId | null, _now: number): voi
   const batch: DeathBatch = { deaths: [], night: null, day: day.day }
   kill(state, batch, target.id, 'vote')
   afterDeaths(state)
+  if (startHunter(state, 'afterVote')) return
   const result = checkWin(state)
   if (result) {
     state.phase = { kind: 'over', result }
     return
   }
-  if (startHunter(state, 'afterVote')) return
   afterVote(state)
 }
 
