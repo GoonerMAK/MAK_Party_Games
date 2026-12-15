@@ -1,4 +1,5 @@
 import type { MemberId } from '../../../rooms/protocol'
+import type { ShownDeath, ShownNews } from '../announcements'
 import type { ActResult, RoomGame, Seat } from '../../../rooms/roomGame'
 import { apply, createGame, DEFAULT_SETTINGS, todaysRestrictions, validateSetup } from '../engine/engine'
 import { ROLE_IDS, ROLES } from '../engine/roles'
@@ -59,9 +60,9 @@ export type WerewolfMatch = {
 }
 
 export type DayTimer = { day: number; endsAt: number | null; leftMs: number }
-export type HunterShot = { hunterId: PlayerId; deaths: Death[] }
+export type HunterShot = { hunterId: PlayerId; deaths: (ShownDeath & { shot: boolean })[] }
 export type TimerOp = (typeof TIMER_OPS)[number]
-export type PublicNews = Omit<MorningNews, 'wolvesCannotHuntTonight'>
+export type PublicNews = ShownNews
 
 export type WerewolfAction =
   | { type: 'seen' }
@@ -255,12 +256,18 @@ function applyGame(match: WerewolfMatch, action: GameAction): WerewolfMatch | nu
   return result.ok ? { ...match, game: result.state } : null
 }
 
+function shown({ playerId, role }: Death): ShownDeath {
+  return { playerId, role }
+}
+
 function fire(match: WerewolfMatch, targetId: PlayerId | null, now: number): WerewolfMatch | null {
   const phase = match.game.phase
   if (phase.kind !== 'hunter') return null
   const next = applyGame(match, { type: 'hunterShoot', targetId, now })
   if (!next) return null
-  const deaths = next.game.log.slice(match.game.log.length).flatMap((entry) => (entry.kind === 'death' ? [entry.death] : []))
+  const deaths = next.game.log
+    .slice(match.game.log.length)
+    .flatMap((entry) => (entry.kind === 'death' ? [{ ...shown(entry.death), shot: entry.death.cause === 'hunter' }] : []))
   return { ...next, shots: [...match.shots, { hunterId: phase.hunterId, deaths }] }
 }
 
@@ -398,7 +405,7 @@ function onlooker(game: GameState, seat: number, now: number): Onlooker {
 }
 
 function publicNews({ night, deaths, sentAway, silenced, ghostLetter }: MorningNews): PublicNews {
-  return { night, deaths, sentAway, silenced, ghostLetter }
+  return { night, deaths: deaths.map(shown), sentAway, silenced, ghostLetter }
 }
 
 function dayView(match: WerewolfMatch, seat: number, now: number, day: number, eliminationsLeft: number): DayView {

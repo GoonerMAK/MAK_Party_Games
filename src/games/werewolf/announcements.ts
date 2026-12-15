@@ -1,7 +1,11 @@
 import { ROLES } from './engine/roles'
-import type { GameResult, LogEntry, MorningNews, PlayerId, RoleId } from './engine/types'
+import type { GameResult, LogEntry, PlayerId, RoleId } from './engine/types'
 
 type Named = { name: string }
+
+export type ShownDeath = { playerId: PlayerId; role: RoleId | null }
+
+export type ShownNews = { night: number; deaths: ShownDeath[]; sentAway: PlayerId | null; silenced: PlayerId | null; ghostLetter: string | null }
 
 export const WINNER_TEXT: Record<GameResult['winner'], string> = {
   village: 'The village wins',
@@ -11,7 +15,7 @@ export const WINNER_TEXT: Record<GameResult['winner'], string> = {
   lovers: 'The lovers win',
 }
 
-export function describeMorning(players: Named[], news: Omit<MorningNews, 'wolvesCannotHuntTonight'>): string[] {
+export function describeMorning(players: Named[], news: ShownNews): string[] {
   const lines = news.deaths.map((death) => {
     const name = players[death.playerId].name
     return death.role ? `${name} died. They were the ${ROLES[death.role].name}.` : `${name} died.`

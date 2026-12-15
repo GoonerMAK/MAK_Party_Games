@@ -221,7 +221,7 @@ function shotLines(players: NightPlayer[], shot: HunterShot): string[] {
   if (shot.deaths.length === 0) return [`${hunter} the Hunter didn’t shoot.`]
   return shot.deaths.map((death) => {
     const name = players[death.playerId].name
-    const line = death.cause === 'hunter' ? `${hunter} the Hunter took ${name} down.` : `${name} died too.`
+    const line = death.shot ? `${hunter} the Hunter took ${name} down.` : `${name} died too.`
     return death.role ? `${line} They were the ${ROLES[death.role].name}.` : line
   })
 }

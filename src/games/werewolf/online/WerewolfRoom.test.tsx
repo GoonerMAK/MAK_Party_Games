@@ -198,7 +198,7 @@ function morning(patch: Partial<MorningView> = {}): MorningView {
   return {
     ...base,
     stage: 'morning',
-    news: { night: 1, deaths: [{ playerId: 2, cause: 'wolves', role: null }], sentAway: null, silenced: null, ghostLetter: null },
+    news: { night: 1, deaths: [{ playerId: 2, role: null }], sentAway: null, silenced: null, ghostLetter: null },
     autoAt: base.now + 15_000,
     ...patch,
   }
@@ -272,7 +272,7 @@ describe('WerewolfRoomPlay by day', () => {
   })
 
   it('shows the paused timer and the Hunter’s shot, with controls for the host only', async () => {
-    const shots = [{ hunterId: 2, deaths: [{ playerId: 4, cause: 'hunter' as const, role: 'seer' as RoleId }] }]
+    const shots = [{ hunterId: 2, deaths: [{ playerId: 4, role: 'seer' as RoleId, shot: true }] }]
     const c = renderPlay(day({ shots }), 'm0')
     expect(screen.getByTestId('day-timer')).toHaveTextContent('2:05')
     expect(screen.getByTestId('day-paused')).toBeInTheDocument()
@@ -280,7 +280,7 @@ describe('WerewolfRoomPlay by day', () => {
     await userEvent.click(screen.getByTestId('timer-resume'))
     await userEvent.click(screen.getByTestId('timer-add'))
     await userEvent.click(screen.getByTestId('timer-remove'))
-    expect(c.act.mock.calls.map(([action]) => action)).toEqual([
+    expect(vi.mocked(c.act).mock.calls.map(([action]) => action)).toEqual([
       { type: 'timer', op: 'resume' },
       { type: 'timer', op: 'add' },
       { type: 'timer', op: 'remove' },

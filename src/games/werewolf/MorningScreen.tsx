@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { ROLES } from './engine/roles'
-import type { MorningNews } from './engine/types'
+import type { ShownNews } from './announcements'
 import styles from './Werewolf.module.css'
 
-type MorningScreenProps = { players: { name: string }[]; news: Omit<MorningNews, 'wolvesCannotHuntTonight'>; children?: ReactNode }
+type MorningScreenProps = { players: { name: string }[]; news: ShownNews; children?: ReactNode }
 
 export function MorningScreen({ players, news, children }: MorningScreenProps) {
   return (

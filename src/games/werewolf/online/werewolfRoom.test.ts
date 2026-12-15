@@ -289,10 +289,27 @@ describe('morning, Hunter and day on every phone', () => {
   it('shows every phone the same news, without the wolves’ hunting hint', () => {
     const match = dawnAfterKilling(3, { settings: { ...DEFAULT_SETTINGS, revealRoleOnDeath: true } })
     const news = morning(match, 'm0').news
-    expect(news.deaths).toEqual([{ playerId: 3, cause: 'wolves', role: 'villager' }])
+    expect(news.deaths).toEqual([{ playerId: 3, role: 'villager' }])
     for (const id of ['m1', 'm2', 'm3', 'watcher']) expect(morning(match, id).news).toEqual(news)
     expect(news).not.toHaveProperty('wolvesCannotHuntTonight')
+    expect(JSON.stringify(news)).not.toContain('cause')
     expect(werewolfRoom.wake(match, 15_000)).toBe(15_000 + MORNING_AUTO_MS)
+  })
+
+  it('never tells a phone how anyone died, so lovers and poison stay secret', () => {
+    const deck: RoleId[] = ['werewolf', 'cupid', 'hunter', 'villager', 'villager', 'villager']
+    const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
+    let match = werewolfRoom.start(draft({ deck, dealMode: 'cards' }), seats, 7)
+    match = deck.reduce((current, role, i) => act(current, `m${i}`, { type: 'draw', role }), match)
+    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [3, 4] }), 1000)
+    match = act(match, 'm0', night({ kind: 'wolfKill', targetIds: [2] }), 1000)
+    for (const id of ['m2', 'm3', 'm4', 'm5']) match = act(match, id, night({ kind: 'cover', targetId: 0 }), 1000)
+    match = werewolfRoom.tick(match, 15_000)
+    match = act(match, HOST, { type: 'continue' }, 16_000)
+    match = act(match, 'm2', { type: 'shoot', targetId: 3 }, 17_000)
+    const day = view(match, 'watcher', 17_000) as DayView
+    expect(day.shots).toEqual([{ hunterId: 2, deaths: [{ playerId: 3, role: null, shot: true }, { playerId: 4, role: null, shot: false }] }])
+    expect(JSON.stringify(day)).not.toContain('cause')
   })
 
   it('moves on when the host taps Continue, and only the host', () => {
@@ -314,7 +331,7 @@ describe('morning, Hunter and day on every phone', () => {
     expect(tryAct(match, 'm3', { type: 'shoot', targetId: 4 }, 17_000)).toEqual({ ok: false })
     match = act(match, 'm1', { type: 'shoot', targetId: 4 }, 17_000)
     const day = view(match, 'm3', 17_000) as DayView
-    expect(day.shots).toEqual([{ hunterId: 1, deaths: [{ playerId: 4, cause: 'hunter', role: null }] }])
+    expect(day.shots).toEqual([{ hunterId: 1, deaths: [{ playerId: 4, role: null, shot: true }] }])
     expect(view(match, 'm4', 17_000)).toMatchObject({ stage: 'day', alive: false })
   })
 
@@ -344,12 +361,13 @@ describe('morning, Hunter and day on every phone', () => {
   })
 
   it('ends the game on every phone with the full history once the wolves win at night', () => {
-    const deck: RoleId[] = ['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager']
+    const deck: RoleId[] = ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager']
     const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
     let match = werewolfRoom.start(draft({ deck, dealMode: 'cards' }), seats, 7)
     match = deck.reduce((current, role, i) => act(current, `m${i}`, { type: 'draw', role }), match)
-    for (const id of ['m0', 'm1', 'm2']) match = act(match, id, night({ kind: 'wolfKill', targetIds: [3] }), 1000)
-    match = act(match, 'm3', night({ kind: 'cover', targetId: 4 }), 1000)
+    for (const id of ['m0', 'm1']) match = act(match, id, night({ kind: 'wolfKill', targetIds: [3] }), 1000)
+    match = act(match, 'm2', night({ kind: 'cupid', targetIds: [3, 4] }), 1000)
+    match = act(match, 'm3', night({ kind: 'cover', targetId: 5 }), 1000)
     match = act(match, 'm4', night({ kind: 'cover', targetId: 5 }), 1000)
     match = act(match, 'm5', night({ kind: 'cover', targetId: 4 }), 1000)
     match = werewolfRoom.tick(match, 15_000)

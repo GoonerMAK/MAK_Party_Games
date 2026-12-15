@@ -225,19 +225,21 @@ test('game over shows every phone the winner and the whole story, then the host 
   await host.getByTestId('quick-pick-classic').tap()
   await host.getByTestId('role-remove-seer').tap()
   await host.getByTestId('role-add-werewolf').tap()
-  await host.getByTestId('role-add-werewolf').tap()
+  await host.getByTestId('role-add-cupid').tap()
   await host.getByTestId('role-remove-villager').tap()
-  await dealCards(host, phones, ['werewolf', 'werewolf', 'werewolf', 'villager', 'villager', 'villager'])
+  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager'])
 
-  for (const wolf of phones.slice(0, 3)) await tap(wolf, 3)
-  await tap(phones[3], 4)
-  await tap(phones[4], 3)
+  for (const wolf of phones.slice(0, 2)) await tap(wolf, 3)
+  await phones[2].getByTestId('target-3').tap()
+  await tap(phones[2], 4)
+  await tap(phones[3], 5)
+  await tap(phones[4], 5)
   await tap(phones[5], 4)
 
   for (const phone of phones) {
     await expect(phone.getByTestId('game-winner')).toHaveText('wolves', { timeout: 15_000 })
     await expect(phone.getByTestId('final-role-3')).toContainText('Dee: Villager')
-    await expect(phone.getByTestId('most-cover-taps')).toHaveText('Most tapped as cover: Eve (2 taps)')
+    await expect(phone.getByTestId('most-cover-taps')).toHaveText('Most tapped as cover: Fay (2 taps)')
   }
   await expect(phones[2].getByTestId('over-waiting')).toBeVisible()
   await expect(phones[2].getByTestId('new-game')).toHaveCount(0)
