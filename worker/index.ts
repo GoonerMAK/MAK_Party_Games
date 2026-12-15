@@ -106,7 +106,7 @@ export class RoomServer extends Server<Env> {
       }
       case 'act': {
         if (room.phase !== 'playing') return { ok: false, error: 'notPlaying' }
-        const result = game.act(room.match, actorId, message.action, Date.now())
+        const result = game.act(room.match, actorId, message.action, Date.now(), room.hostId)
         return result.ok ? { ok: true, room: { ...room, match: result.state } } : { ok: false, error: 'badAction' }
       }
       case 'end':

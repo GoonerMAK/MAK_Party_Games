@@ -1,8 +1,26 @@
 import type { MemberId } from '../../../rooms/protocol'
+import type { ShownDeath, ShownNews } from '../announcements'
 import type { ActResult, RoomGame, Seat } from '../../../rooms/roomGame'
-import { apply, createGame, DEFAULT_SETTINGS, validateSetup } from '../engine/engine'
+import { apply, createGame, DEFAULT_SETTINGS, todaysRestrictions, validateSetup } from '../engine/engine'
 import { ROLE_IDS, ROLES } from '../engine/roles'
-import type { DealMode, GameSetup, GameState, PlayerId, RoleId, Settings, TurnInfo, TurnInput, TurnResult, TurnView } from '../engine/types'
+import type {
+  DealMode,
+  Death,
+  GameAction,
+  GameResult,
+  GameSetup,
+  GameState,
+  LogEntry,
+  MorningNews,
+  Player,
+  PlayerId,
+  RoleId,
+  Settings,
+  TurnInfo,
+  TurnInput,
+  TurnResult,
+  TurnView,
+} from '../engine/types'
 import { advance, liveTurn, nextWake, parseTurnInput, startRound, submit, submitWitch, witchEndsAt, witchOpen, witchTurn } from './nightRound'
 import type { NightRound } from './nightRound'
 
@@ -11,6 +29,10 @@ export type Voting = 'phones' | 'handsUp'
 export const MIN_NIGHT_SECONDS = { min: 5, max: 120, initial: 15 }
 export const NIGHT_TIMER_SECONDS = { min: 30, max: 300, initial: 90 }
 export const DAY_TIMER_SECONDS = { min: 30, max: 1800 }
+export const MORNING_AUTO_MS = 15_000
+export const HUNTER_MS = 30_000
+export const TIMER_STEP_MS = 60_000
+const TIMER_OPS = ['pause', 'resume', 'add', 'remove'] as const
 const MAX_DECK = 20
 
 export type WerewolfDraft = {
@@ -32,9 +54,23 @@ export type WerewolfMatch = {
   drawn: (RoleId | null)[]
   mismatchRound: number
   night: NightRound | null
+  clock: { key: string; endsAt: number } | null
+  dayTimer: DayTimer | null
+  shots: HunterShot[]
 }
 
-export type WerewolfAction = { type: 'seen' } | { type: 'draw'; role: RoleId } | { type: 'night'; input: TurnInput }
+export type DayTimer = { day: number; endsAt: number | null; leftMs: number }
+export type HunterShot = { hunterId: PlayerId; deaths: (ShownDeath & { shot: boolean })[] }
+export type TimerOp = (typeof TIMER_OPS)[number]
+export type PublicNews = ShownNews
+
+export type WerewolfAction =
+  | { type: 'seen' }
+  | { type: 'draw'; role: RoleId }
+  | { type: 'night'; input: TurnInput }
+  | { type: 'continue' }
+  | { type: 'shoot'; targetId: PlayerId }
+  | { type: 'timer'; op: TimerOp }
 
 export type NightPlayer = { id: PlayerId; name: string; alive: boolean }
 
@@ -53,14 +89,44 @@ export type NightView = {
   witch: { turn: TurnView; endsAt: number } | null
 }
 
+type Onlooker = { now: number; players: NightPlayer[]; role: RoleId | null; alive: boolean | null; readAloud: boolean }
+
+export type MorningView = Onlooker & { stage: 'morning'; news: PublicNews; autoAt: number }
+
+export type HunterView = Onlooker & { stage: 'hunter'; hunterId: PlayerId; endsAt: number; shooting: boolean }
+
+export type DayView = Onlooker & {
+  stage: 'day'
+  day: number
+  eliminationsLeft: number
+  timer: DayTimer
+  deck: RoleId[]
+  sentAway: PlayerId | null
+  silenced: PlayerId | null
+  shots: HunterShot[]
+}
+
+export type OverView = { stage: 'over'; result: GameResult; players: Player[]; log: LogEntry[]; readAloud: boolean }
+
 export type WerewolfView =
   | { stage: 'deal'; mode: 'app'; role: RoleId | null; seen: boolean; waiting: number }
   | { stage: 'deal'; mode: 'cards'; options: RoleId[]; picked: RoleId | null; waiting: number; mismatchRound: number; watching: boolean }
   | NightView
-  | { stage: 'nightOver'; role: RoleId | null }
+  | MorningView
+  | HunterView
+  | DayView
+  | OverView
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(Math.max(Math.round(value), min), max) : fallback
+}
+
+function isPlayerId(value: unknown): value is PlayerId {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function isTimerOp(value: unknown): value is TimerOp {
+  return TIMER_OPS.some((op) => op === value)
 }
 
 function isRoleId(value: unknown): value is RoleId {
@@ -131,6 +197,9 @@ function start(draft: WerewolfDraft, seats: Seat[], seed: number): WerewolfMatch
     drawn: seats.map(() => null),
     mismatchRound: 0,
     night: null,
+    clock: null,
+    dayTimer: null,
+    shots: [],
   }
 }
 
@@ -143,6 +212,9 @@ function parseAction(value: unknown): WerewolfAction | null {
     const input = parseTurnInput(raw.input)
     return input ? { type: 'night', input } : null
   }
+  if (raw.type === 'continue') return { type: 'continue' }
+  if (raw.type === 'shoot' && isPlayerId(raw.targetId)) return { type: 'shoot', targetId: raw.targetId }
+  if (raw.type === 'timer' && isTimerOp(raw.op)) return { type: 'timer', op: raw.op }
   return null
 }
 
@@ -172,11 +244,69 @@ function withNight(match: WerewolfMatch, now: number): WerewolfMatch {
   return { ...match, night: startRound(match.game, now, match) }
 }
 
-function settle(match: WerewolfMatch, now: number): WerewolfMatch {
+function settleNight(match: WerewolfMatch, now: number): WerewolfMatch {
   const started = withNight(match, now)
   if (!started.night || started.game.phase.kind !== 'night') return started
   const { game, round } = advance(started.game, started.night, now)
   return { ...started, game, night: round }
+}
+
+function applyGame(match: WerewolfMatch, action: GameAction): WerewolfMatch | null {
+  const result = apply(match.game, action)
+  return result.ok ? { ...match, game: result.state } : null
+}
+
+function shown({ playerId, role }: Death): ShownDeath {
+  return { playerId, role }
+}
+
+function fire(match: WerewolfMatch, targetId: PlayerId | null, now: number): WerewolfMatch | null {
+  const phase = match.game.phase
+  if (phase.kind !== 'hunter') return null
+  const next = applyGame(match, { type: 'hunterShoot', targetId, now })
+  if (!next) return null
+  const deaths = next.game.log
+    .slice(match.game.log.length)
+    .flatMap((entry) => (entry.kind === 'death' ? [{ ...shown(entry.death), shot: entry.death.cause === 'hunter' }] : []))
+  return { ...next, shots: [...match.shots, { hunterId: phase.hunterId, deaths }] }
+}
+
+function withClock(match: WerewolfMatch, now: number): WerewolfMatch {
+  const phase = match.game.phase
+  const key = phase.kind === 'morning' ? `morning-${phase.news.night}` : phase.kind === 'hunter' ? `hunter-${phase.hunterId}` : null
+  if (key === null) return match.clock === null ? match : { ...match, clock: null }
+  if (match.clock?.key === key) return match
+  if (phase.kind === 'morning') return { ...match, clock: { key, endsAt: now + MORNING_AUTO_MS }, shots: [] }
+  return { ...match, clock: { key, endsAt: now + HUNTER_MS } }
+}
+
+function expire(match: WerewolfMatch, now: number): WerewolfMatch {
+  if (!match.clock || now < match.clock.endsAt) return match
+  const phase = match.game.phase
+  if (phase.kind === 'morning') return applyGame(match, { type: 'continue', now }) ?? match
+  if (phase.kind === 'hunter') return fire(match, null, now) ?? match
+  return match
+}
+
+function withDayTimer(match: WerewolfMatch, now: number): WerewolfMatch {
+  const phase = match.game.phase
+  if (phase.kind !== 'day' || match.dayTimer?.day === phase.day) return match
+  const leftMs = match.game.setup.settings.dayTimerSeconds * 1000
+  return { ...match, dayTimer: { day: phase.day, endsAt: now + leftMs, leftMs } }
+}
+
+function settle(match: WerewolfMatch, now: number): WerewolfMatch {
+  const timed = withClock(expire(withClock(settleNight(match, now), now), now), now)
+  return withNight(withDayTimer(timed, now), now)
+}
+
+function changeTimer(timer: DayTimer, op: TimerOp, now: number): DayTimer | null {
+  const running = timer.endsAt !== null
+  const left = timer.endsAt !== null ? Math.max(0, timer.endsAt - now) : timer.leftMs
+  if (op === 'pause') return running ? { ...timer, endsAt: null, leftMs: left } : null
+  if (op === 'resume') return running ? null : { ...timer, endsAt: now + left, leftMs: left }
+  const leftMs = Math.max(0, left + (op === 'add' ? TIMER_STEP_MS : -TIMER_STEP_MS))
+  return { ...timer, endsAt: running ? now + leftMs : null, leftMs }
 }
 
 function dealAct(match: WerewolfMatch, seat: number, action: WerewolfAction): WerewolfMatch | null {
@@ -200,17 +330,32 @@ function nightAct(match: WerewolfMatch, seat: number, input: TurnInput, now: num
   return next ? { ...match, night: next } : null
 }
 
-function act(match: WerewolfMatch, memberId: MemberId, value: unknown, now: number): ActResult<WerewolfMatch> {
+function route(match: WerewolfMatch, seat: number, isHost: boolean, action: WerewolfAction, now: number): WerewolfMatch | null {
+  const phase = match.game.phase
+  switch (phase.kind) {
+    case 'deal':
+      return dealAct(match, seat, action)
+    case 'night':
+      return action.type === 'night' ? nightAct(match, seat, action.input, now) : null
+    case 'morning':
+      return action.type === 'continue' && isHost ? applyGame(match, { type: 'continue', now }) : null
+    case 'hunter':
+      return action.type === 'shoot' && seat === phase.hunterId ? fire(match, action.targetId, now) : null
+    case 'day': {
+      const timer = action.type === 'timer' && isHost && match.dayTimer ? changeTimer(match.dayTimer, action.op, now) : null
+      return timer ? { ...match, dayTimer: timer } : null
+    }
+    default:
+      return null
+  }
+}
+
+function act(match: WerewolfMatch, memberId: MemberId, value: unknown, now: number, hostId: MemberId): ActResult<WerewolfMatch> {
   const seat = match.seats.indexOf(memberId)
   const action = parseAction(value)
   if (seat < 0 || !action) return { ok: false }
   const current = settle(match, now)
-  const next =
-    current.game.phase.kind === 'deal'
-      ? dealAct(current, seat, action)
-      : action.type === 'night'
-        ? nightAct(current, seat, action.input, now)
-        : null
+  const next = route(current, seat, memberId === hostId, action, now)
   return next ? { ok: true, state: settle(next, now) } : { ok: false }
 }
 
@@ -219,8 +364,10 @@ function tick(match: WerewolfMatch, now: number): WerewolfMatch {
 }
 
 function wake(match: WerewolfMatch, now: number): number | null {
-  if (match.game.phase.kind !== 'night' || !match.night) return null
-  return nextWake(match.night, now)
+  const phase = match.game.phase.kind
+  if (phase === 'night' && match.night) return nextWake(match.night, now)
+  if ((phase === 'morning' || phase === 'hunter') && match.clock) return match.clock.endsAt
+  return null
 }
 
 function nightView(match: WerewolfMatch, round: NightRound, seat: number, now: number): NightView {
@@ -247,13 +394,56 @@ function nightView(match: WerewolfMatch, round: NightRound, seat: number, now: n
   }
 }
 
+function onlooker(game: GameState, seat: number, now: number): Onlooker {
+  return {
+    now,
+    players: game.players.map(({ id, name, alive }) => ({ id, name, alive })),
+    role: seat >= 0 ? game.players[seat].role : null,
+    alive: seat >= 0 ? game.players[seat].alive : null,
+    readAloud: game.setup.settings.readAloud,
+  }
+}
+
+function publicNews({ night, deaths, sentAway, silenced, ghostLetter }: MorningNews): PublicNews {
+  return { night, deaths: deaths.map(shown), sentAway, silenced, ghostLetter }
+}
+
+function dayView(match: WerewolfMatch, seat: number, now: number, day: number, eliminationsLeft: number): DayView {
+  const { sentAway, silenced } = todaysRestrictions(match.game)
+  return {
+    ...onlooker(match.game, seat, now),
+    stage: 'day',
+    day,
+    eliminationsLeft,
+    timer: match.dayTimer ?? { day, endsAt: null, leftMs: 0 },
+    deck: match.game.setup.deck,
+    sentAway,
+    silenced,
+    shots: match.shots,
+  }
+}
+
 function view(match: WerewolfMatch, memberId: MemberId, now: number): WerewolfView {
   const seat = match.seats.indexOf(memberId)
   const role = seat >= 0 ? match.game.players[seat].role : null
-  const phase = match.game.phase.kind
-  if (phase === 'night' && match.night) return nightView(match, match.night, seat, now)
-  if (phase !== 'deal') return { stage: 'nightOver', role }
-  if (match.game.setup.dealMode === 'app') {
+  const game = match.game
+  const phase = game.phase
+  switch (phase.kind) {
+    case 'night':
+      if (match.night) return nightView(match, match.night, seat, now)
+      break
+    case 'morning':
+      return { ...onlooker(game, seat, now), stage: 'morning', news: publicNews(phase.news), autoAt: match.clock?.endsAt ?? now }
+    case 'hunter':
+      return { ...onlooker(game, seat, now), stage: 'hunter', hunterId: phase.hunterId, endsAt: match.clock?.endsAt ?? now, shooting: seat === phase.hunterId }
+    case 'day':
+      return dayView(match, seat, now, phase.day, phase.eliminationsLeft)
+    case 'princeSaved':
+      return dayView(match, seat, now, match.dayTimer?.day ?? 1, 0)
+    case 'over':
+      return { stage: 'over', result: phase.result, players: game.players, log: game.log, readAloud: game.setup.settings.readAloud }
+  }
+  if (game.setup.dealMode === 'app') {
     return { stage: 'deal', mode: 'app', role, seen: seat >= 0 && match.seen[seat], waiting: match.seen.filter((done) => !done).length }
   }
   return {

@@ -194,7 +194,7 @@ export type GameAction =
   | { type: 'pass' }
   | { type: 'endTurn'; now: number }
   | { type: 'continue'; now: number }
-  | { type: 'hunterShoot'; targetId: PlayerId; now: number }
+  | { type: 'hunterShoot'; targetId: PlayerId | null; now: number }
   | { type: 'voteOut'; playerId: PlayerId | null; now: number }
 
 export type ActionError =

@@ -889,10 +889,10 @@ function currentDay(state: GameState): DayRecord {
   return day
 }
 
-function hunterShoot(state: GameState, targetId: PlayerId, now: number): void {
+function hunterShoot(state: GameState, targetId: PlayerId | null, now: number): void {
   const phase = state.phase
   if (phase.kind !== 'hunter') fail('wrongPhase')
-  requireLiving(state, targetId)
+  if (targetId !== null) requireLiving(state, targetId)
   const internal = internalOf(state)
   internal.pendingHunters.shift()
   const day = internal.day
@@ -901,7 +901,7 @@ function hunterShoot(state: GameState, targetId: PlayerId, now: number): void {
     night: phase.then === 'day' ? internalOf(state).currentNight : null,
     day: phase.then === 'afterVote' && day ? day.day : null,
   }
-  kill(state, batch, targetId, 'hunter')
+  if (targetId !== null) kill(state, batch, targetId, 'hunter')
   afterDeaths(state)
   const result = checkWin(state)
   if (result) {

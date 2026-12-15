@@ -1,12 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RoomScreenProps } from '../../../rooms/roomScreens'
+import { dayReminders, describeGameOver, describeMorning } from '../announcements'
 import { ROLES } from '../engine/roles'
-import type { RoleId, TurnInput } from '../engine/types'
+import type { PlayerId, RoleId, TurnInput } from '../engine/types'
+import { GameOverScreen } from '../GameOverScreen'
+import { HunterScreen } from '../HunterScreen'
+import { MorningScreen } from '../MorningScreen'
 import { NightTurnScreen } from '../NightTurnScreen'
 import { describeInfo, describeResult } from '../nightText'
+import { speak } from '../speak'
 import { formatClock, useNow } from '../useNow'
 import styles from '../Werewolf.module.css'
-import type { NightView, WerewolfView } from './werewolfRoom'
+import type { DayView, HunterShot, HunterView, MorningView, NightPlayer, NightView, TimerOp, WerewolfView } from './werewolfRoom'
 
 function RoleCard({ role }: { role: RoleId }) {
   return (
@@ -95,8 +100,13 @@ function Countdown({ until, offset, testId, children }: { until: number; offset:
   return <p data-testid={testId}>{children(formatClock(until - now))}</p>
 }
 
+function useServerOffset(serverNow: number): number {
+  const [offset] = useState(() => serverNow - Date.now())
+  return offset
+}
+
 function RoomNight({ view, onAct }: { view: NightView; onAct: (input: TurnInput) => void }) {
-  const [offset] = useState(() => view.now - Date.now())
+  const offset = useServerOffset(view.now)
 
   function body() {
     if (!view.role) return <p className={styles.muted}>The village sleeps. You’re watching.</p>
@@ -152,34 +162,197 @@ function RoomNight({ view, onAct }: { view: NightView; onAct: (input: TurnInput)
   )
 }
 
+function DeadBanner() {
+  return (
+    <p className={styles.dead} data-testid="dead-banner">
+      You’re dead. You can watch, but you can’t act.
+    </p>
+  )
+}
+
+function RoomMorning({ view, isHost, onContinue }: { view: MorningView; isHost: boolean; onContinue: () => void }) {
+  const offset = useServerOffset(view.now)
+  return (
+    <MorningScreen players={view.players} news={view.news}>
+      {isHost ? (
+        <>
+          <button type="button" className={styles.primary} data-testid="news-continue" onClick={onContinue}>
+            Continue
+          </button>
+          <Countdown until={view.autoAt} offset={offset} testId="news-auto">
+            {(left) => `Moving on by itself in ${left}.`}
+          </Countdown>
+        </>
+      ) : (
+        <Countdown until={view.autoAt} offset={offset} testId="news-waiting">
+          {(left) => `Waiting for the host. Moving on in ${left}.`}
+        </Countdown>
+      )}
+    </MorningScreen>
+  )
+}
+
+function RoomHunter({ view, onShoot }: { view: HunterView; onShoot: (targetId: PlayerId) => void }) {
+  const offset = useServerOffset(view.now)
+  const clock = (
+    <Countdown until={view.endsAt} offset={offset} testId="hunter-clock">
+      {(left) => `${left} left to shoot. No pick in time means no shot.`}
+    </Countdown>
+  )
+  if (view.shooting) {
+    return (
+      <HunterScreen players={view.players} hunterId={view.hunterId} onShoot={onShoot}>
+        <p>Take someone down with you.</p>
+        {clock}
+      </HunterScreen>
+    )
+  }
+  return (
+    <>
+      <h2>{view.players[view.hunterId].name} was the Hunter</h2>
+      <p data-testid="hunter-waiting">They’re choosing who to take down.</p>
+      {clock}
+    </>
+  )
+}
+
+function shotLines(players: NightPlayer[], shot: HunterShot): string[] {
+  const hunter = players[shot.hunterId].name
+  if (shot.deaths.length === 0) return [`${hunter} the Hunter didn’t shoot.`]
+  return shot.deaths.map((death) => {
+    const name = players[death.playerId].name
+    const line = death.shot ? `${hunter} the Hunter took ${name} down.` : `${name} died too.`
+    return death.role ? `${line} They were the ${ROLES[death.role].name}.` : line
+  })
+}
+
+const TIMER_BUTTONS: { op: TimerOp; label: string }[] = [
+  { op: 'remove', label: '−1 min' },
+  { op: 'add', label: '+1 min' },
+]
+
+function RoomDay({ view, isHost, onTimer }: { view: DayView; isHost: boolean; onTimer: (op: TimerOp) => void }) {
+  const offset = useServerOffset(view.now)
+  const now = useNow() + offset
+  const running = view.timer.endsAt !== null
+  const left = view.timer.endsAt !== null ? view.timer.endsAt - now : view.timer.leftMs
+  const shots = view.shots.flatMap((shot) => shotLines(view.players, shot))
+  const reminders = dayReminders(view.deck, view.players, view.sentAway, view.silenced)
+  return (
+    <>
+      <p className={styles.timer} data-testid="day-timer">
+        {formatClock(left)}
+      </p>
+      {!running && (
+        <p className={styles.muted} data-testid="day-paused">
+          Paused
+        </p>
+      )}
+      {isHost && (
+        <div className={styles.row}>
+          <button type="button" data-testid={running ? 'timer-pause' : 'timer-resume'} onClick={() => onTimer(running ? 'pause' : 'resume')}>
+            {running ? 'Pause' : 'Resume'}
+          </button>
+          {TIMER_BUTTONS.map(({ op, label }) => (
+            <button key={op} type="button" data-testid={`timer-${op}`} onClick={() => onTimer(op)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {shots.length > 0 && (
+        <ul className={styles.info} data-testid="hunter-shots">
+          {shots.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {reminders.length > 0 && (
+        <ul className={styles.info} data-testid="day-reminders">
+          {reminders.map((reminder) => (
+            <li key={reminder}>{reminder}</li>
+          ))}
+        </ul>
+      )}
+      <p>
+        Eliminations today: <span data-testid="eliminations-left">{view.eliminationsLeft}</span>
+      </p>
+      <p className={styles.muted} data-testid="day-next">
+        Talk it over. Voting comes in the next update.
+      </p>
+    </>
+  )
+}
+
+function announcementOf(view: WerewolfView | null): { key: string; text: string } | null {
+  if (view?.stage === 'morning' && view.readAloud) return { key: `morning-${view.news.night}`, text: describeMorning(view.players, view.news).join(' ') }
+  if (view?.stage === 'over' && view.readAloud) return { key: 'over', text: describeGameOver(view.players, view.result) }
+  return null
+}
+
+function titleOf(view: WerewolfView | null): string | null {
+  if (!view || view.stage === 'deal') return 'Your role'
+  if (view.stage === 'night') return 'Night'
+  if (view.stage === 'day') return `Day ${view.day}`
+  return null
+}
+
 export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps) {
   const view = match as WerewolfView | null
   const isHost = room.hostId === you
+  const announcement = announcementOf(view)
+  const lastSpoken = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!announcement || !isHost || lastSpoken.current === announcement.key) return
+    lastSpoken.current = announcement.key
+    speak(announcement.text)
+  }, [announcement, isHost])
 
   function content() {
     if (!view) return <p className={styles.muted}>Starting…</p>
-    if (view.stage === 'night') return <RoomNight view={view} onAct={(input) => controls.act({ type: 'night', input })} />
-    if (view.stage === 'nightOver') {
-      return (
-        <>
-          <p data-testid="night-over">The night is over. Morning comes in the next update.</p>
-          {view.role ? <PeekRole role={view.role} /> : <p className={styles.muted}>You’re watching.</p>}
-        </>
-      )
+    switch (view.stage) {
+      case 'night':
+        return <RoomNight view={view} onAct={(input) => controls.act({ type: 'night', input })} />
+      case 'morning':
+      case 'hunter':
+      case 'day':
+        return (
+          <>
+            {view.alive === false && <DeadBanner />}
+            {view.stage === 'morning' && <RoomMorning view={view} isHost={isHost} onContinue={() => controls.act({ type: 'continue' })} />}
+            {view.stage === 'hunter' && <RoomHunter key={view.hunterId} view={view} onShoot={(targetId) => controls.act({ type: 'shoot', targetId })} />}
+            {view.stage === 'day' && <RoomDay view={view} isHost={isHost} onTimer={(op) => controls.act({ type: 'timer', op })} />}
+            {view.alive && view.role && <PeekRole role={view.role} />}
+          </>
+        )
+      case 'over':
+        return (
+          <GameOverScreen players={view.players} log={view.log} result={view.result}>
+            {!isHost && <p className={styles.muted} data-testid="over-waiting">Waiting for the host to start a new game.</p>}
+          </GameOverScreen>
+        )
+      case 'deal':
+        if (view.mode === 'app') return <AppDeal view={view} onSeen={() => controls.act({ type: 'seen' })} />
+        return <CardsDeal view={view} onDraw={(role) => controls.act({ type: 'draw', role })} />
     }
-    if (view.mode === 'app') return <AppDeal view={view} onSeen={() => controls.act({ type: 'seen' })} />
-    return <CardsDeal view={view} onDraw={(role) => controls.act({ type: 'draw', role })} />
   }
 
+  const title = titleOf(view)
   return (
     <section className={styles.screen} data-testid="room-play">
-      <h2>{view?.stage === 'night' ? 'Night' : 'Your role'}</h2>
+      {title && <h2>{title}</h2>}
       {content()}
-      {isHost && (
-        <button type="button" onClick={controls.end} data-testid="end-game">
-          End game, back to lobby
-        </button>
-      )}
+      {isHost &&
+        (view?.stage === 'over' ? (
+          <button type="button" className={styles.primary} onClick={controls.end} data-testid="new-game">
+            New game
+          </button>
+        ) : (
+          <button type="button" onClick={controls.end} data-testid="end-game">
+            End game, back to lobby
+          </button>
+        ))}
     </section>
   )
 }

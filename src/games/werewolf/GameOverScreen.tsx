@@ -1,12 +1,13 @@
+import type { ReactNode } from 'react'
 import { ROLES } from './engine/roles'
-import { WINNER_TEXT } from './announcements'
-import type { GameResult, GameState, LogEntry } from './engine/types'
+import { mostCoverTapped, WINNER_TEXT } from './announcements'
+import type { GameResult, LogEntry, Player } from './engine/types'
 import styles from './Werewolf.module.css'
 
-type GameOverScreenProps = { state: GameState; result: GameResult; onNewGame: () => void }
+type GameOverScreenProps = { players: Player[]; log: LogEntry[]; result: GameResult; children?: ReactNode }
 
-function describeEntry(state: GameState, entry: LogEntry): string {
-  const name = (id: number) => state.players[id].name
+function describeEntry(players: Player[], entry: LogEntry): string {
+  const name = (id: number) => players[id].name
   switch (entry.kind) {
     case 'nightAction':
       return `${name(entry.playerId)}: ${entry.input.kind}`
@@ -27,12 +28,13 @@ function entryNight(entry: LogEntry): string {
   return `Night ${entry.night}`
 }
 
-export function GameOverScreen({ state, result, onNewGame }: GameOverScreenProps) {
+export function GameOverScreen({ players, log, result, children }: GameOverScreenProps) {
   const groups = new Map<string, LogEntry[]>()
-  for (const entry of state.log) {
+  for (const entry of log) {
     const key = entryNight(entry)
     groups.set(key, [...(groups.get(key) ?? []), entry])
   }
+  const covered = mostCoverTapped(log)
   return (
     <section className={styles.screen} data-testid="game-over">
       <h2>{WINNER_TEXT[result.winner]}</h2>
@@ -40,7 +42,7 @@ export function GameOverScreen({ state, result, onNewGame }: GameOverScreenProps
         {result.winner}
       </p>
       <ul className={styles.info}>
-        {state.players.map((player) => (
+        {players.map((player) => (
           <li key={player.id} data-testid={`final-role-${player.id}`}>
             {player.name}: {ROLES[player.role].name}
             {player.role !== player.originalRole && ` (was ${ROLES[player.originalRole].name})`} · {player.alive ? 'alive' : 'dead'}
@@ -49,21 +51,24 @@ export function GameOverScreen({ state, result, onNewGame }: GameOverScreenProps
           </li>
         ))}
       </ul>
+      {covered && (
+        <p data-testid="most-cover-taps">
+          Most tapped as cover: {covered.playerIds.map((id) => players[id].name).join(', ')} ({covered.taps === 1 ? '1 tap' : `${covered.taps} taps`})
+        </p>
+      )}
       <div data-testid="night-log">
         {[...groups].map(([title, entries]) => (
           <details key={title}>
             <summary>{title}</summary>
             <ul>
               {entries.map((entry, i) => (
-                <li key={i}>{describeEntry(state, entry)}</li>
+                <li key={i}>{describeEntry(players, entry)}</li>
               ))}
             </ul>
           </details>
         ))}
       </div>
-      <button type="button" className={styles.primary} data-testid="new-game" onClick={onNewGame}>
-        New game
-      </button>
+      {children}
     </section>
   )
 }

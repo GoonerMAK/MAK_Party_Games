@@ -1,17 +1,23 @@
 import { useState } from 'react'
-import type { GameState, PlayerId } from './engine/types'
+import type { ReactNode } from 'react'
+import type { PlayerId } from './engine/types'
 import styles from './Werewolf.module.css'
 
-type HunterScreenProps = { state: GameState; hunterId: PlayerId; onShoot: (targetId: PlayerId) => void }
+type HunterScreenProps = {
+  players: { id: PlayerId; name: string; alive: boolean }[]
+  hunterId: PlayerId
+  children?: ReactNode
+  onShoot: (targetId: PlayerId) => void
+}
 
-export function HunterScreen({ state, hunterId, onShoot }: HunterScreenProps) {
+export function HunterScreen({ players, hunterId, children, onShoot }: HunterScreenProps) {
   const [target, setTarget] = useState<PlayerId | null>(null)
   return (
     <section className={styles.screen} data-testid="hunter-screen">
-      <h2>{state.players[hunterId].name} was the Hunter</h2>
-      <p>Hand them the phone. They take someone down with them.</p>
+      <h2>{players[hunterId].name} was the Hunter</h2>
+      {children}
       <div className={styles.targets}>
-        {state.players
+        {players
           .filter((p) => p.alive)
           .map((player) => (
             <button

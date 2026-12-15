@@ -15,14 +15,16 @@ function rolesIn(frames: string[]): Set<string> {
   return new Set(frames.flatMap((frame) => [...frame.matchAll(/"role":"(\w+)"/g)].map((match) => match[1])))
 }
 
-async function fillRoom(host: Page, browser: Browser) {
+async function fillRoom(host: Page, browser: Browser, prepare: (phone: Page) => Promise<void> = async () => {}) {
   const hostFrames = recordFrames(host)
+  await prepare(host)
   const code = await createRoom(host, 'Ann')
   const guests: Page[] = []
   const frames: string[][] = [hostFrames]
   for (const name of GUESTS) {
     const phone = await newPhone(browser)
     frames.push(recordFrames(phone))
+    await prepare(phone)
     await phone.goto(`/werewolf/room/${code}`)
     await joinWithName(phone, name)
     guests.push(phone)
@@ -131,10 +133,117 @@ test('the night runs on every phone at once and only the right phones learn anyt
     await expect(phone.getByTestId('night-waiting')).toHaveText('Waiting for the night to end.')
   }
 
-  for (const phone of phones) await expect(phone.getByTestId('night-over')).toBeVisible({ timeout: 15_000 })
+  for (const phone of phones) await expect(phone.getByTestId('morning-news')).toBeVisible({ timeout: 15_000 })
   for (const [index, received] of frames.entries()) {
     const night = received.slice(nightStart[index]).join('')
     expect(night.includes('isWolf')).toBe(index === 2)
     expect(night.includes('wolfTaps')).toBe(index === 0)
   }
+})
+
+type SpeechWindow = { spoken: string[] }
+
+async function recordSpeech(phone: Page) {
+  await phone.addInitScript(() => {
+    const spoken: string[] = []
+    Object.assign(globalThis, { spoken })
+    Object.defineProperty(globalThis, 'speechSynthesis', {
+      configurable: true,
+      value: { cancel: () => {}, speak: (utterance: { text: string }) => spoken.push(utterance.text) },
+    })
+  })
+}
+
+async function spokenOn(phone: Page): Promise<string[]> {
+  return phone.evaluate(() => (globalThis as unknown as SpeechWindow).spoken)
+}
+
+async function dealCards(host: Page, phones: Page[], cards: string[]) {
+  await host.getByTestId('deal-mode-cards').tap()
+  await host.getByTestId('setting-min-night').fill('5')
+  await expect(phones[1].getByTestId('setting-min-night')).toHaveValue('5')
+  await host.getByTestId('start-game').tap()
+  for (const [index, phone] of phones.entries()) await phone.getByTestId(`deal-card-option-${cards[index]}`).tap()
+  for (const phone of phones) await expect(phone.getByTestId('night-clock')).toContainText('Night 1')
+}
+
+async function tap(phone: Page, target: number) {
+  await phone.getByTestId(`target-${target}`).tap()
+  await phone.getByTestId('confirm-action').tap()
+}
+
+function plusMinute(clock: string): string {
+  const [minutes, seconds] = clock.split(':')
+  return `${Number(minutes) + 1}:${seconds}`
+}
+
+test('morning, the Hunter’s shot and the day timer reach every phone, and only the host speaks', async ({ page: host, browser }) => {
+  const { phones } = await fillRoom(host, browser, recordSpeech)
+  await host.getByTestId('quick-pick-classic').tap()
+  await host.getByTestId('role-remove-villager').tap()
+  await host.getByTestId('role-add-hunter').tap()
+  await host.getByTestId('setting-read-aloud').tap()
+  await expect(phones[1].getByTestId('setting-read-aloud')).toBeChecked()
+  await dealCards(host, phones, ['werewolf', 'hunter', 'seer', 'villager', 'villager', 'villager'])
+
+  const [wolf, hunter, seer, dee] = phones
+  await tap(wolf, 1)
+  await tap(seer, 0)
+  for (const phone of [hunter, dee, phones[4], phones[5]]) await tap(phone, 0)
+
+  for (const phone of phones) {
+    await expect(phone.getByTestId('news-death-1')).toHaveText('Ben died. They were the Hunter.', { timeout: 15_000 })
+  }
+  await expect(dee.getByTestId('news-waiting')).toBeVisible()
+  await expect(dee.getByTestId('news-continue')).toHaveCount(0)
+  expect(await spokenOn(host)).toEqual(['Ben died. They were the Hunter.'])
+  for (const phone of phones.slice(1)) expect(await spokenOn(phone)).toEqual([])
+
+  await host.getByTestId('news-continue').tap()
+  await expect(dee.getByTestId('hunter-waiting')).toBeVisible()
+  await hunter.getByTestId('hunter-target-3').tap()
+  await hunter.getByTestId('hunter-confirm').tap()
+
+  for (const phone of phones) await expect(phone.getByTestId('hunter-shots')).toHaveText('Ben the Hunter took Dee down.')
+  await expect(hunter.getByTestId('dead-banner')).toBeVisible()
+  await expect(dee.getByTestId('dead-banner')).toBeVisible()
+  await expect(seer.getByTestId('dead-banner')).toHaveCount(0)
+
+  await expect(seer.getByTestId('timer-pause')).toHaveCount(0)
+  await host.getByTestId('timer-pause').tap()
+  await expect(seer.getByTestId('day-paused')).toBeVisible()
+  const paused = (await host.getByTestId('day-timer').textContent())!.trim()
+  await expect(seer.getByTestId('day-timer')).toHaveText(paused)
+  await host.getByTestId('timer-add').tap()
+  await expect(seer.getByTestId('day-timer')).toHaveText(plusMinute(paused))
+  await host.getByTestId('timer-remove').tap()
+  await expect(seer.getByTestId('day-timer')).toHaveText(paused)
+})
+
+test('game over shows every phone the winner and the whole story, then the host starts again', async ({ page: host, browser }) => {
+  const { phones } = await fillRoom(host, browser)
+  await host.getByTestId('quick-pick-classic').tap()
+  await host.getByTestId('role-remove-seer').tap()
+  await host.getByTestId('role-add-werewolf').tap()
+  await host.getByTestId('role-add-cupid').tap()
+  await host.getByTestId('role-remove-villager').tap()
+  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager'])
+
+  for (const wolf of phones.slice(0, 2)) await tap(wolf, 3)
+  await phones[2].getByTestId('target-3').tap()
+  await tap(phones[2], 4)
+  await tap(phones[3], 5)
+  await tap(phones[4], 5)
+  await tap(phones[5], 4)
+
+  for (const phone of phones) {
+    await expect(phone.getByTestId('game-winner')).toHaveText('wolves', { timeout: 15_000 })
+    await expect(phone.getByTestId('final-role-3')).toContainText('Dee: Villager')
+    await expect(phone.getByTestId('most-cover-taps')).toHaveText('Most tapped as cover: Fay (2 taps)')
+  }
+  await expect(phones[2].getByTestId('over-waiting')).toBeVisible()
+  await expect(phones[2].getByTestId('new-game')).toHaveCount(0)
+
+  await host.getByTestId('new-game').tap()
+  for (const phone of phones) await expect(phone.getByTestId('lobby')).toBeVisible()
 })
