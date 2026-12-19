@@ -5,7 +5,6 @@ import {
   bless,
   C,
   cult,
-  cupid,
   dead,
   dopp,
   Game,
@@ -31,6 +30,7 @@ type Row = {
   name: string
   mode: DealMode
   deck: RoleId[]
+  lovers?: [Ref, Ref]
   settings?: Partial<Settings>
   steps: Step[]
   winner: Winner
@@ -94,8 +94,9 @@ const rows: Row[] = [
     name: 'lovers on opposite teams are the last two',
     mode: 'cards',
     deck: ['werewolf', 'cupid', ...villagers(3)],
+    lovers: ['werewolf', v(0)],
     steps: [
-      night([['werewolf', kill('cupid')], ['cupid', cupid('werewolf', v(0))]]),
+      night([['werewolf', kill('cupid')]]),
       C,
       vote(v(1)),
       night([['werewolf', kill(v(2))]]),
@@ -381,7 +382,8 @@ const rows: Row[] = [
     name: 'hunter dies as a lover and shoots',
     mode: 'cards',
     deck: ['werewolf', 'hunter', 'cupid', ...villagers(3)],
-    steps: [night([['werewolf', kill(v(0))], ['cupid', cupid('hunter', v(0))]]), C, shoot('werewolf')],
+    lovers: ['hunter', v(0)],
+    steps: [night([['werewolf', kill(v(0))]]), C, shoot('werewolf')],
     winner: 'village',
     winners: ['hunter', 'cupid', v(0), v(1), v(2)],
     deaths: [[v(0), 'wolves'], ['hunter', 'lover'], ['werewolf', 'hunter']],
@@ -390,8 +392,9 @@ const rows: Row[] = [
     name: 'hunter shoots a lover and the partner follows',
     mode: 'cards',
     deck: ['werewolf', 'werewolf', 'hunter', 'cupid', ...villagers(3)],
+    lovers: [w(0), v(0)],
     steps: [
-      night([['pack', kill('hunter')], ['cupid', cupid(w(0), v(0))]]),
+      night([['pack', kill('hunter')]]),
       C,
       shoot(w(0)),
       vote(w(1)),
@@ -404,8 +407,9 @@ const rows: Row[] = [
     name: 'voted lover takes the partner',
     mode: 'app',
     deck: ['werewolf', 'cupid', 'seer', ...villagers(3)],
+    lovers: ['seer', v(0)],
     steps: [
-      night([['werewolf', kill(v(1))], ['cupid', cupid('seer', v(0))]]),
+      night([['werewolf', kill(v(1))]]),
       C,
       vote(v(0)),
       night([['werewolf', kill('cupid')]]),
@@ -670,8 +674,9 @@ const rows: Row[] = [
     name: 'two village lovers die together',
     mode: 'app',
     deck: ['werewolf', 'cupid', ...villagers(4)],
+    lovers: [v(0), v(1)],
     steps: [
-      night([['werewolf', kill(v(0))], ['cupid', cupid(v(0), v(1))]]),
+      night([['werewolf', kill(v(0))]]),
       C,
       vote(v(2)),
       night([['werewolf', kill('cupid')]]),
@@ -770,7 +775,7 @@ describe('full scripted games', () => {
   })
 
   it.each(rows.map((row, index) => ({ ...row, seed: index + 1 })))('$name', (row) => {
-    const game = Game.start(row.deck, { dealMode: row.mode, settings: row.settings, seed: row.seed })
+    const game = Game.start(row.deck, { dealMode: row.mode, settings: row.settings, seed: row.seed, lovers: row.lovers })
     game.run(row.steps)
     const ids = (refs: Ref[]) => refs.map(game.id).sort((a, b) => a - b)
     expect(game.result()).toEqual({

@@ -227,3 +227,88 @@
 .reveal h3 {
   margin: 0;
 }
+
+.winnerBanner {
+  padding: 0.875rem 1rem;
+  border-radius: 0.875rem;
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  font-size: 1.5rem !important;
+  text-align: center;
+}
+
+.finalRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.625rem;
+}
+
+.finalName {
+  font-weight: 650;
+}
+
+.finalRole {
+  color: var(--muted);
+}
+
+.finalDead .finalName,
+.finalDead .finalRole {
+  opacity: 0.6;
+}
+
+.chips {
+  display: flex;
+  gap: 0.375rem;
+  margin-left: auto;
+}
+
+.chip {
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+}
+
+.story {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.round {
+  padding-left: 0.875rem;
+  border-left: 3px solid var(--accent-strong);
+}
+
+.round h4,
+.coverTaps h4 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.round ul,
+.coverTaps ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coverTaps {
+  color: var(--muted);
+}
+
+.coverTaps summary {
+  padding: 0.625rem 0;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coverTaps div {
+  margin-top: 0.5rem;
+}

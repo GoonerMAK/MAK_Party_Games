@@ -189,9 +189,9 @@ export type GameState = {
 }
 
 export type GameAction =
-  | { type: 'drawCard'; playerId: PlayerId; role: RoleId }
+  | { type: 'drawCard'; playerId: PlayerId; role: RoleId; lovers?: [PlayerId, PlayerId] }
   | { type: 'redeal' }
-  | { type: 'seenRole' }
+  | { type: 'seenRole'; lovers?: [PlayerId, PlayerId] }
   | { type: 'startTurn'; now: number }
   | { type: 'act'; input: TurnInput }
   | { type: 'pass' }

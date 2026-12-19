@@ -151,10 +151,10 @@ describe('night on every phone', () => {
   const CLASSIC: RoleId[] = ['werewolf', 'seer', 'villager', 'villager', 'villager', 'villager']
   const PACK: RoleId[] = ['werewolf', 'werewolf', 'seer', 'villager', 'villager', 'villager', 'villager']
 
-  function nightWith(roles: RoleId[]): WerewolfMatch {
+  function nightWith(roles: RoleId[], lovers?: [number, number]): WerewolfMatch {
     const seats = roles.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
     const start = werewolfRoom.start(draft({ deck: roles, dealMode: 'cards' }), seats, 7)
-    return roles.reduce((match, role, i) => act(match, `m${i}`, { type: 'draw', role }), start)
+    return roles.reduce((match, role, i) => act(match, `m${i}`, role === 'cupid' ? { type: 'draw', role, lovers } : { type: 'draw', role }), start)
   }
 
   const night = (input: unknown) => ({ type: 'night', input })
@@ -236,13 +236,18 @@ describe('night on every phone', () => {
     expect([3, 4]).toContain(dead![0])
   })
 
-  it('tells Cupid’s lovers straight away, even after they have acted', () => {
-    let match = nightWith(['werewolf', 'cupid', 'villager', 'villager', 'villager', 'villager'])
-    match = act(match, 'm2', night({ kind: 'cover', targetId: 0 }), 500)
-    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [2, 3] }), 1000)
-    expect(nightOf(match, 'm2', 1000).news).toEqual([{ kind: 'lover', playerId: 3 }])
-    expect(nightOf(match, 'm3', 1000).turn?.info).toContainEqual({ kind: 'lover', playerId: 2 })
-    expect(nightOf(match, 'm4', 1000).news).toEqual([])
+  it('has Cupid link at the deal, so the lovers know before anyone acts on Night 1', () => {
+    const deck: RoleId[] = ['werewolf', 'cupid', 'villager', 'villager', 'villager', 'villager']
+    const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
+    const start = werewolfRoom.start(draft({ deck, dealMode: 'cards' }), seats, 7)
+    expect(tryAct(start, 'm1', { type: 'draw', role: 'cupid' }, 0)).toEqual({ ok: false })
+    expect(tryAct(start, 'm1', { type: 'draw', role: 'cupid', lovers: [2, 2] }, 0)).toEqual({ ok: false })
+    expect(tryAct(start, 'm2', { type: 'draw', role: 'villager', lovers: [2, 3] }, 0)).toEqual({ ok: false })
+    const match = nightWith(deck, [0, 3])
+    expect(nightOf(match, 'm0').turn?.info).toContainEqual({ kind: 'lover', playerId: 3 })
+    expect(nightOf(match, 'm3').turn?.info).toContainEqual({ kind: 'lover', playerId: 0 })
+    expect(nightOf(match, 'm4').turn?.info).not.toContainEqual(expect.objectContaining({ kind: 'lover' }))
+    expect(nightOf(match, 'm1').turn?.allowed).toEqual(['cover'])
   })
 
   it('opens the Witch’s choice once the wolves lock, on the Witch’s phone only', () => {
@@ -327,10 +332,9 @@ describe('morning, Hunter and day on every phone', () => {
     const deck: RoleId[] = ['werewolf', 'cupid', 'hunter', 'villager', 'villager', 'villager']
     const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
     let match = werewolfRoom.start(draft({ deck, dealMode: 'cards' }), seats, 7)
-    match = deck.reduce((current, role, i) => act(current, `m${i}`, { type: 'draw', role }), match)
-    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [3, 4] }), 1000)
+    match = deck.reduce((current, role, i) => act(current, `m${i}`, role === 'cupid' ? { type: 'draw', role, lovers: [3, 4] } : { type: 'draw', role }), match)
     match = act(match, 'm0', night({ kind: 'wolfKill', targetIds: [2] }), 1000)
-    for (const id of ['m2', 'm3', 'm4', 'm5']) match = act(match, id, night({ kind: 'cover', targetId: 0 }), 1000)
+    for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) match = act(match, id, night({ kind: 'cover', targetId: 0 }), 1000)
     match = werewolfRoom.tick(match, 15_000)
     match = act(match, HOST, { type: 'continue' }, 16_000)
     match = act(match, 'm2', { type: 'shoot', targetId: 3 }, 17_000)
@@ -391,9 +395,9 @@ describe('morning, Hunter and day on every phone', () => {
     const deck: RoleId[] = ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager']
     const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
     let match = werewolfRoom.start(draft({ deck, dealMode: 'cards' }), seats, 7)
-    match = deck.reduce((current, role, i) => act(current, `m${i}`, { type: 'draw', role }), match)
+    match = deck.reduce((current, role, i) => act(current, `m${i}`, role === 'cupid' ? { type: 'draw', role, lovers: [3, 4] } : { type: 'draw', role }), match)
     for (const id of ['m0', 'm1']) match = act(match, id, night({ kind: 'wolfKill', targetIds: [3] }), 1000)
-    match = act(match, 'm2', night({ kind: 'cupid', targetIds: [3, 4] }), 1000)
+    match = act(match, 'm2', night({ kind: 'cover', targetId: 5 }), 1000)
     match = act(match, 'm3', night({ kind: 'cover', targetId: 5 }), 1000)
     match = act(match, 'm4', night({ kind: 'cover', targetId: 5 }), 1000)
     match = act(match, 'm5', night({ kind: 'cover', targetId: 4 }), 1000)
@@ -401,7 +405,7 @@ describe('morning, Hunter and day on every phone', () => {
     const over = view(match, 'm4', 15_000) as OverView
     expect(over).toMatchObject({ stage: 'over', result: { winner: 'wolves' } })
     expect(over.players.map((p) => p.role)).toEqual(deck)
-    expect(over.log.filter((entry) => entry.kind === 'nightAction')).toHaveLength(6)
+    expect(over.log.filter((entry) => entry.kind === 'nightAction')).toHaveLength(7)
     expect(view(match, 'watcher', 15_000)).toEqual(over)
     expect(werewolfRoom.wake(match, 15_000)).toBeNull()
   })
@@ -584,10 +588,10 @@ describe('night chats', () => {
   const quick = (room: string, q: string, targetId?: number) => ({ type: 'chat', room, body: { kind: 'quick', quick: q, targetId } })
   const chats = (match: WerewolfMatch, id: string) => (view(match, id, 1000) as NightView).chats
 
-  function nightWith(deck: RoleId[], patch: Partial<WerewolfDraft> = {}): WerewolfMatch {
+  function nightWith(deck: RoleId[], patch: Partial<WerewolfDraft> = {}, lovers?: [number, number]): WerewolfMatch {
     const seats = deck.map((_, i) => ({ id: `m${i}`, name: NAMES[i] }))
     const start = werewolfRoom.start(draft({ deck, dealMode: 'cards', ...patch }), seats, 7)
-    return deck.reduce((match, role, i) => act(match, `m${i}`, { type: 'draw', role }), start)
+    return deck.reduce((match, role, i) => act(match, `m${i}`, role === 'cupid' ? { type: 'draw', role, lovers } : { type: 'draw', role }), start)
   }
 
   const PACK: RoleId[] = ['werewolf', 'werewolf', 'seer', 'villager', 'villager', 'villager']
@@ -628,9 +632,8 @@ describe('night chats', () => {
     expect(tryAct(match, 'm1', say('wolves', 'my turn'), 1000).ok).toBe(true)
   })
 
-  it('opens a lovers’ chat as soon as Cupid picks, with a true role share, and lets a wolf lover switch chats', () => {
-    let match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'])
-    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [0, 3] }), 1000)
+  it('opens a lovers’ chat from the start of Night 1, with a true role share, and lets a wolf lover switch chats', () => {
+    let match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'], {}, [0, 3])
     expect(chats(match, 'm0').map((chat) => chat.room)).toEqual(['wolves', 'lovers'])
     expect(chats(match, 'm3').map((chat) => chat.room)).toEqual(['lovers'])
     expect(chats(match, 'm1')).toEqual([])
@@ -644,8 +647,7 @@ describe('night chats', () => {
   })
 
   it('lets Cupid pick themself as a lover', () => {
-    let match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'])
-    match = act(match, 'm1', night({ kind: 'cupid', targetIds: [1, 4] }), 1000)
+    const match = nightWith(['werewolf', 'cupid', 'seer', 'villager', 'villager', 'villager'], {}, [1, 4])
     expect(chats(match, 'm1').map((chat) => chat.room)).toEqual(['lovers'])
   })
 

@@ -158,12 +158,17 @@ async function spokenOn(phone: Page): Promise<string[]> {
   return phone.evaluate(() => (globalThis as unknown as SpeechWindow).spoken)
 }
 
-async function dealCards(host: Page, phones: Page[], cards: string[]) {
+async function dealCards(host: Page, phones: Page[], cards: string[], lovers: number[] = []) {
   await host.getByTestId('deal-mode-cards').tap()
   await host.getByTestId('setting-min-night').fill('5')
   await expect(phones[1].getByTestId('setting-min-night')).toHaveValue('5')
   await host.getByTestId('start-game').tap()
-  for (const [index, phone] of phones.entries()) await phone.getByTestId(`deal-card-option-${cards[index]}`).tap()
+  for (const [index, phone] of phones.entries()) {
+    await phone.getByTestId(`deal-card-option-${cards[index]}`).tap()
+    if (cards[index] !== 'cupid') continue
+    for (const lover of lovers) await phone.getByTestId(`lover-${lover}`).tap()
+    await phone.getByTestId('deal-seen').tap()
+  }
   for (const phone of phones) await expect(phone.getByTestId('night-clock')).toContainText('Night 1')
 }
 
@@ -227,18 +232,17 @@ test('game over shows every phone the winner and the whole story, then the host 
   await host.getByTestId('role-add-werewolf').tap()
   await host.getByTestId('role-add-cupid').tap()
   await host.getByTestId('role-remove-villager').tap()
-  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager'])
+  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'villager', 'villager', 'villager'], [3, 4])
 
   for (const wolf of phones.slice(0, 2)) await tap(wolf, 3)
-  await phones[2].getByTestId('target-3').tap()
-  await tap(phones[2], 4)
+  await tap(phones[2], 0)
   await tap(phones[3], 5)
   await tap(phones[4], 5)
   await tap(phones[5], 4)
 
   for (const phone of phones) {
-    await expect(phone.getByTestId('game-winner')).toHaveText('wolves', { timeout: 15_000 })
-    await expect(phone.getByTestId('final-role-3')).toContainText('Dee: Villager')
+    await expect(phone.getByTestId('game-winner')).toHaveText('The wolves win', { timeout: 15_000 })
+    await expect(phone.getByTestId('final-role-3')).toContainText(/Dee\s*Villager/)
     await expect(phone.getByTestId('most-cover-taps')).toHaveText('Most tapped as cover: Fay (2 taps)')
   }
   await expect(phones[2].getByTestId('over-waiting')).toBeVisible()
@@ -323,7 +327,7 @@ test('when the host’s phone goes away mid-game, another player takes over and 
   await ben.getByTestId('vote-close').tap()
   await expect(dee.getByTestId('verdict')).toHaveText('Cal is voted out.')
   await ben.getByTestId('verdict-continue').tap()
-  for (const phone of phones.slice(1)) await expect(phone.getByTestId('game-winner')).toHaveText('village')
+  for (const phone of phones.slice(1)) await expect(phone.getByTestId('game-winner')).toHaveText('The village wins')
   await ben.getByTestId('new-game').tap()
   await expect(ben.getByTestId('start-game')).toBeVisible()
 
@@ -341,11 +345,9 @@ test('wolves and lovers chat at night, a wolf lover switches chats, and no other
   await host.getByTestId('role-add-werewolf').tap()
   await host.getByTestId('role-remove-villager').tap()
   await host.getByTestId('role-add-cupid').tap()
-  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'seer', 'villager', 'villager'])
+  await dealCards(host, phones, ['werewolf', 'werewolf', 'cupid', 'seer', 'villager', 'villager'], [0, 4])
   const [ann, ben, cal, dee, eve] = phones
 
-  await cal.getByTestId('target-0').tap()
-  await tap(cal, 4)
   await expect(ann.getByTestId('chat-tab-lovers')).toBeVisible()
   await expect(dee.getByTestId('chat-messages')).toHaveCount(0)
 
@@ -363,6 +365,7 @@ test('wolves and lovers chat at night, a wolf lover switches chats, and no other
 
   await tap(ann, 5)
   await tap(ben, 5)
+  await tap(cal, 0)
   await tap(dee, 0)
   for (const phone of [eve, phones[5]]) await tap(phone, 0)
   for (const phone of phones) await expect(phone.getByTestId('morning-news')).toBeVisible({ timeout: 15_000 })

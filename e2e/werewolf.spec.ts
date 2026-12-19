@@ -38,10 +38,18 @@ async function openGate(page: Page, seat: number) {
   await page.getByTestId('pass-gate-ready').click()
 }
 
-async function drawCards(page: Page, roles: string[]) {
+async function drawCard(page: Page, role: string, lovers: number[] = [], waitMs = 5000) {
+  await page.getByTestId(`deal-card-option-${role}`).click()
+  if (role === 'cupid') for (const lover of lovers) await page.getByTestId(`lover-${lover}`).click()
+  await expect(page.getByTestId('deal-seen')).toBeDisabled()
+  await page.clock.runFor(waitMs)
+  await page.getByTestId('deal-seen').click()
+}
+
+async function drawCards(page: Page, roles: string[], lovers: number[] = [], waitMs = 5000) {
   for (const [seat, role] of roles.entries()) {
     await openGate(page, seat)
-    await page.getByTestId(`deal-card-option-${role}`).click()
+    await drawCard(page, role, lovers, waitMs)
   }
 }
 
@@ -79,7 +87,7 @@ test.describe('werewolf', () => {
     await page.getByTestId('vote-confirm').click()
 
     await expect(page.getByTestId('game-over')).toBeVisible()
-    await expect(page.getByTestId('game-winner')).toHaveText('village')
+    await expect(page.getByTestId('game-winner')).toHaveText('The village wins')
     await expect(page.getByTestId('final-role-0')).toContainText('Ann')
     await expect(page.getByTestId('night-log')).toBeVisible()
   })
@@ -133,13 +141,13 @@ test.describe('werewolf', () => {
     await page.getByTestId('vote-target-5').click()
     await page.getByTestId('vote-confirm').click()
 
-    await expect(page.getByTestId('game-winner')).toHaveText('wolves')
+    await expect(page.getByTestId('game-winner')).toHaveText('The wolves win')
   })
 
   test('minimum turn time blocks end turn', async ({ page }) => {
     await openFresh(page)
     await setUpCardsGame(page, 'classic', {}, 10)
-    await drawCards(page, CLASSIC)
+    await drawCards(page, CLASSIC, [], 10_000)
 
     await openGate(page, 0)
     const endTurn = page.getByTestId('end-turn')
@@ -158,8 +166,16 @@ test.describe('werewolf', () => {
   test('hunter dies with a lover and shoots the wolf', async ({ page }) => {
     await openFresh(page)
     await setUpCardsGame(page, 'classic', { remove: ['villager', 'villager'], add: ['hunter', 'cupid'] })
-    await drawCards(page, ['werewolf', 'seer', 'hunter', 'cupid', 'villager', 'villager'])
-    await playNight(page, [[4], [0], [0], [2, 4], [0], [0]])
+    await drawCards(page, ['werewolf', 'seer', 'hunter', 'cupid', 'villager', 'villager'], [2, 4])
+    await nightTurn(page, 0, [4])
+    await nightTurn(page, 1, [0])
+    await openGate(page, 2)
+    await expect(page.getByTestId('turn-info')).toContainText('You are in love with Eve')
+    await page.getByTestId('target-0').click()
+    await page.getByTestId('confirm-action').click()
+    await page.clock.runFor(5000)
+    await page.getByTestId('end-turn').click()
+    for (const seat of [3, 4, 5]) await nightTurn(page, seat, [0])
 
     await expect(page.getByTestId('news-death-4')).toBeVisible()
     await expect(page.getByTestId('news-death-2')).toContainText('Hunter')
@@ -169,7 +185,7 @@ test.describe('werewolf', () => {
     await page.getByTestId('hunter-target-0').click()
     await page.getByTestId('hunter-confirm').click()
 
-    await expect(page.getByTestId('game-winner')).toHaveText('village')
+    await expect(page.getByTestId('game-winner')).toHaveText('The village wins')
   })
 
   test('refresh mid-night resumes the same turn', async ({ page }) => {
@@ -193,7 +209,7 @@ test.describe('werewolf', () => {
     await setUpCardsGame(page, 'classic')
     await drawCards(page, ['werewolf', 'seer', 'villager', 'villager', 'villager'])
     await openGate(page, 5)
-    await page.getByTestId('deal-card-option-werewolf').click()
+    await drawCard(page, 'werewolf')
 
     await expect(page.getByTestId('deal-mismatch')).toBeVisible()
     await page.getByTestId('deal-redeal').click()

@@ -124,11 +124,12 @@ export function WerewolfPage() {
       case 'deal':
         return (
           <DealScreen
+            key={phase.seat}
             state={game}
             seat={phase.seat}
             mismatch={error === 'cardCountMismatch'}
-            onSeen={() => dispatch({ type: 'seenRole' })}
-            onDraw={(role) => dispatch({ type: 'drawCard', playerId: phase.seat, role })}
+            onSeen={(lovers) => dispatch(lovers ? { type: 'seenRole', lovers } : { type: 'seenRole' })}
+            onDraw={(role, lovers) => dispatch(lovers ? { type: 'drawCard', playerId: phase.seat, role, lovers } : { type: 'drawCard', playerId: phase.seat, role })}
             onRedeal={() => dispatch({ type: 'redeal' })}
           />
         )

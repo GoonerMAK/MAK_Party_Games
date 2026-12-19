@@ -81,3 +81,7 @@ export function describeChat(players: Roster, body: ChatBody): string {
   const label = QUICK_LABELS[body.quick]
   return body.targetId === undefined ? label : `${label}: ${nameOf(players, body.targetId)}`
 }
+
+export function loversOrUndefined(selected: PlayerId[]): [PlayerId, PlayerId] | undefined {
+  return selected.length === 2 ? [selected[0], selected[1]] : undefined
+}

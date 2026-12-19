@@ -14,6 +14,7 @@ vi.mock('../speak', () => ({ speak: vi.fn() }))
 
 const NAMES = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay']
 const CLASSIC: RoleId[] = ['villager', 'villager', 'villager', 'villager', 'seer', 'werewolf']
+const DEAL_PLAYERS = NAMES.map((name, id) => ({ id, name, alive: true }))
 
 function room(patch: Partial<PublicRoom> = {}): PublicRoom {
   return {
@@ -92,7 +93,7 @@ describe('WerewolfRoomPlay', () => {
   afterEach(cleanup)
 
   it('hides the role until tapped, then confirms it was seen', async () => {
-    const c = renderPlay({ stage: 'deal', mode: 'app', role: 'seer', seen: false, waiting: 6 })
+    const c = renderPlay({ stage: 'deal', mode: 'app', role: 'seer', seen: false, waiting: 6, players: DEAL_PLAYERS })
     expect(screen.queryByTestId('my-role')).not.toBeInTheDocument()
     await userEvent.click(screen.getByTestId('deal-reveal'))
     expect(screen.getByTestId('my-role-name')).toHaveTextContent('Seer')
@@ -101,7 +102,7 @@ describe('WerewolfRoomPlay', () => {
   })
 
   it('waits for the others and keeps a peek behind a tap', async () => {
-    renderPlay({ stage: 'deal', mode: 'app', role: 'werewolf', seen: true, waiting: 2 })
+    renderPlay({ stage: 'deal', mode: 'app', role: 'werewolf', seen: true, waiting: 2, players: DEAL_PLAYERS })
     expect(screen.getByTestId('deal-waiting')).toHaveTextContent('Waiting for 2 more players.')
     expect(screen.queryByTestId('my-role')).not.toBeInTheDocument()
     await userEvent.click(screen.getByTestId('peek-role'))
@@ -111,7 +112,7 @@ describe('WerewolfRoomPlay', () => {
   })
 
   it('sends the tapped card and shows the redo message after a mismatch', async () => {
-    const c = renderPlay({ stage: 'deal', mode: 'cards', options: ['villager', 'werewolf'], picked: null, waiting: 6, mismatchRound: 1, watching: false })
+    const c = renderPlay({ stage: 'deal', mode: 'cards', options: ['villager', 'werewolf'], picked: null, waiting: 6, mismatchRound: 1, watching: false, players: DEAL_PLAYERS })
     expect(screen.getByTestId('deal-mismatch')).toBeInTheDocument()
     await userEvent.click(screen.getByTestId('deal-card-option-werewolf'))
     expect(c.act).toHaveBeenCalledWith({ type: 'draw', role: 'werewolf' })
@@ -325,7 +326,7 @@ describe('WerewolfRoomPlay by day', () => {
       readAloud: false,
     }
     const c = renderPlay(over, 'm0')
-    expect(screen.getByTestId('final-role-5')).toHaveTextContent('Fay: Werewolf')
+    expect(screen.getByTestId('final-role-5')).toHaveTextContent(/Fay\s*Werewolf/)
     expect(screen.getByTestId('most-cover-taps')).toHaveTextContent('Most tapped as cover: Dee (2 taps)')
     expect(screen.queryByTestId('end-game')).not.toBeInTheDocument()
     await userEvent.click(screen.getByTestId('new-game'))
@@ -491,7 +492,7 @@ describe('taps you can feel', () => {
   afterEach(cleanup)
 
   it('buzzes when the role is revealed, which flips in as a card', async () => {
-    renderPlay({ stage: 'deal', mode: 'app', role: 'seer', seen: false, waiting: 6 })
+    renderPlay({ stage: 'deal', mode: 'app', role: 'seer', seen: false, waiting: 6, players: DEAL_PLAYERS })
     await userEvent.click(screen.getByTestId('deal-reveal'))
     expect(vibrate).toHaveBeenCalledWith([30, 40, 30])
     expect(screen.getByTestId('my-role').className).toMatch(/reveal/)

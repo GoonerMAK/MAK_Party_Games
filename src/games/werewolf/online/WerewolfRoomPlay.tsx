@@ -6,10 +6,11 @@ import type { PlayerId, RoleId, TurnInput } from '../engine/types'
 import { GameOverScreen } from '../GameOverScreen'
 import { HunterScreen } from '../HunterScreen'
 import { MorningScreen } from '../MorningScreen'
+import { LoverPicker } from '../LoverPicker'
 import { NightTurnScreen } from '../NightTurnScreen'
 import { NightChat } from './NightChatPanel'
 import type { ChatSend } from './nightChat'
-import { describeInfo, describeResult } from '../nightText'
+import { describeInfo, describeResult, loversOrUndefined } from '../nightText'
 import { speak } from '../speak'
 import { buzz } from '../../../ui/haptics'
 import { useTheme } from '../../../ui/theme'
@@ -45,8 +46,10 @@ function waitingText(waiting: number): string {
   return waiting === 1 ? 'Waiting for 1 more player.' : `Waiting for ${waiting} more players.`
 }
 
-function AppDeal({ view, onSeen }: { view: Extract<WerewolfView, { mode: 'app' }>; onSeen: () => void }) {
+function AppDeal({ view, onSeen }: { view: Extract<WerewolfView, { mode: 'app' }>; onSeen: (lovers?: [PlayerId, PlayerId]) => void }) {
   const [revealed, setRevealed] = useState(false)
+  const [lovers, setLovers] = useState<PlayerId[]>([])
+  const isCupid = view.role === 'cupid'
   if (!view.role) return <p className={styles.muted}>Roles are being dealt. You’re watching.</p>
   if (view.seen) {
     return (
@@ -74,15 +77,25 @@ function AppDeal({ view, onSeen }: { view: Extract<WerewolfView, { mode: 'app' }
   return (
     <>
       <RoleCard role={view.role} />
-      <button type="button" className={styles.primary} onClick={onSeen} data-testid="deal-seen">
+      {isCupid && <LoverPicker players={view.players ?? []} selected={lovers} onChange={setLovers} />}
+      <button
+        type="button"
+        className={styles.primary}
+        disabled={isCupid && lovers.length !== 2}
+        onClick={() => onSeen(isCupid ? loversOrUndefined(lovers) : undefined)}
+        data-testid="deal-seen"
+      >
         Got it
       </button>
     </>
   )
 }
 
-function CardsDeal({ view, onDraw }: { view: Extract<WerewolfView, { mode: 'cards' }>; onDraw: (role: RoleId) => void }) {
+function CardsDeal({ view, onDraw }: { view: Extract<WerewolfView, { mode: 'cards' }>; onDraw: (role: RoleId, lovers?: [PlayerId, PlayerId]) => void }) {
+  const [linking, setLinking] = useState(false)
+  const [lovers, setLovers] = useState<PlayerId[]>([])
   if (view.watching) return <p className={styles.muted}>Players are checking their cards. You’re watching.</p>
+  const cupidShown = linking || view.picked === 'cupid'
   return (
     <>
       {view.mismatchRound > 0 && view.picked === null && (
@@ -96,11 +109,12 @@ function CardsDeal({ view, onDraw }: { view: Extract<WerewolfView, { mode: 'card
           <button
             key={role}
             type="button"
-            className={view.picked === role ? styles.selected : undefined}
-            aria-pressed={view.picked === role}
+            className={(cupidShown ? role === 'cupid' : view.picked === role) ? styles.selected : undefined}
+            aria-pressed={cupidShown ? role === 'cupid' : view.picked === role}
             onClick={() => {
               buzz()
-              onDraw(role)
+              setLinking(role === 'cupid')
+              if (role !== 'cupid') onDraw(role)
             }}
             data-testid={`deal-card-option-${role}`}
           >
@@ -108,7 +122,24 @@ function CardsDeal({ view, onDraw }: { view: Extract<WerewolfView, { mode: 'card
           </button>
         ))}
       </div>
-      {view.picked && <p data-testid="deal-waiting">{waitingText(view.waiting)}</p>}
+      {linking && (
+        <>
+          <LoverPicker players={view.players ?? []} selected={lovers} onChange={setLovers} />
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={lovers.length !== 2}
+            onClick={() => {
+              setLinking(false)
+              onDraw('cupid', loversOrUndefined(lovers))
+            }}
+            data-testid="deal-seen"
+          >
+            Got it
+          </button>
+        </>
+      )}
+      {view.picked && !linking && <p data-testid="deal-waiting">{waitingText(view.waiting)}</p>}
     </>
   )
 }
@@ -492,8 +523,8 @@ export function WerewolfRoomPlay({ room, you, match, controls }: RoomScreenProps
           </GameOverScreen>
         )
       case 'deal':
-        if (view.mode === 'app') return <AppDeal view={view} onSeen={() => controls.act({ type: 'seen' })} />
-        return <CardsDeal view={view} onDraw={(role) => controls.act({ type: 'draw', role })} />
+        if (view.mode === 'app') return <AppDeal view={view} onSeen={(lovers) => controls.act(lovers ? { type: 'seen', lovers } : { type: 'seen' })} />
+        return <CardsDeal key={view.mismatchRound} view={view} onDraw={(role, lovers) => controls.act(lovers ? { type: 'draw', role, lovers } : { type: 'draw', role })} />
     }
   }
 

@@ -92,11 +92,6 @@ function packAgrees(round: NightRound): boolean {
 
 function newsFor(input: TurnInput, round: NightRound): NightRound['news'] {
   const news = round.news.map((items) => [...items])
-  if (input.kind === 'cupid') {
-    const [a, b] = input.targetIds
-    news[a].push({ kind: 'lover', playerId: b })
-    news[b].push({ kind: 'lover', playerId: a })
-  }
   if (input.kind === 'cultLeader') news[input.targetId].push({ kind: 'inCult' })
   return news
 }
@@ -244,7 +239,6 @@ export function parseTurnInput(value: unknown): TurnInput | null {
     case 'deadCover':
     case 'ghost':
       return typeof raw.letter === 'string' ? { kind: raw.kind, letter: raw.letter } : null
-    case 'cupid':
     case 'hoodlum': {
       const pair = idPair(raw.targetIds)
       return pair ? { kind: raw.kind, targetIds: pair } : null
