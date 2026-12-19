@@ -56,6 +56,7 @@ export type WerewolfMatch = {
   nightTimerSeconds: number
   seen: boolean[]
   drawn: (RoleId | null)[]
+  dealLovers?: { seat: number; pair: [PlayerId, PlayerId] } | null
   mismatchRound: number
   night: NightRound | null
   clock: { key: string; endsAt: number } | null
@@ -81,8 +82,8 @@ export type Verdict = {
 }
 
 export type WerewolfAction =
-  | { type: 'seen' }
-  | { type: 'draw'; role: RoleId }
+  | { type: 'seen'; lovers?: [PlayerId, PlayerId] }
+  | { type: 'draw'; role: RoleId; lovers?: [PlayerId, PlayerId] }
   | { type: 'night'; input: TurnInput }
   | { type: 'continue' }
   | { type: 'shoot'; targetId: PlayerId }
@@ -145,8 +146,8 @@ export type VerdictView = Onlooker & { stage: 'verdict' } & Omit<Verdict, 'endsA
 export type OverView = { stage: 'over'; result: GameResult; players: Player[]; log: LogEntry[]; readAloud: boolean }
 
 export type WerewolfView =
-  | { stage: 'deal'; mode: 'app'; role: RoleId | null; seen: boolean; waiting: number }
-  | { stage: 'deal'; mode: 'cards'; options: RoleId[]; picked: RoleId | null; waiting: number; mismatchRound: number; watching: boolean }
+  | { stage: 'deal'; mode: 'app'; role: RoleId | null; seen: boolean; waiting: number; players?: NightPlayer[] }
+  | { stage: 'deal'; mode: 'cards'; options: RoleId[]; picked: RoleId | null; waiting: number; mismatchRound: number; watching: boolean; players?: NightPlayer[] }
   | NightView
   | MorningView
   | HunterView
@@ -160,6 +161,11 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 
 function isPlayerId(value: unknown): value is PlayerId {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function loversPair(value: unknown): [PlayerId, PlayerId] | undefined | null {
+  if (value === undefined) return undefined
+  return Array.isArray(value) && value.length === 2 && value.every(isPlayerId) ? [value[0], value[1]] : null
 }
 
 function isTimerOp(value: unknown): value is TimerOp {
@@ -250,8 +256,13 @@ function start(draft: WerewolfDraft, seats: Seat[], seed: number): WerewolfMatch
 function parseAction(value: unknown): WerewolfAction | null {
   if (typeof value !== 'object' || value === null) return null
   const raw = value as Record<string, unknown>
-  if (raw.type === 'seen') return { type: 'seen' }
-  if (raw.type === 'draw' && isRoleId(raw.role)) return { type: 'draw', role: raw.role }
+  if (raw.type === 'seen' || raw.type === 'draw') {
+    const lovers = loversPair(raw.lovers)
+    if (lovers === null) return null
+    if (raw.type === 'seen') return lovers ? { type: 'seen', lovers } : { type: 'seen' }
+    if (isRoleId(raw.role)) return lovers ? { type: 'draw', role: raw.role, lovers } : { type: 'draw', role: raw.role }
+    return null
+  }
   if (raw.type === 'night') {
     const input = parseTurnInput(raw.input)
     return input ? { type: 'night', input } : null
@@ -272,7 +283,8 @@ function parseAction(value: unknown): WerewolfAction | null {
 function finishAppDeal(match: WerewolfMatch): WerewolfMatch {
   let game = match.game
   for (let seat = 0; seat < match.seats.length; seat++) {
-    const result = apply(game, { type: 'seenRole' })
+    const lovers = match.dealLovers?.seat === seat ? match.dealLovers.pair : undefined
+    const result = apply(game, lovers ? { type: 'seenRole', lovers } : { type: 'seenRole' })
     if (!result.ok) return match
     game = result.state
   }
@@ -282,8 +294,9 @@ function finishAppDeal(match: WerewolfMatch): WerewolfMatch {
 function finishCardDeal(match: WerewolfMatch, drawn: RoleId[]): WerewolfMatch {
   let game = match.game
   for (const [seat, role] of drawn.entries()) {
-    const result = apply(game, { type: 'drawCard', playerId: seat, role })
-    if (!result.ok) return { ...match, drawn: match.seats.map(() => null), mismatchRound: match.mismatchRound + 1 }
+    const lovers = match.dealLovers?.seat === seat ? match.dealLovers.pair : undefined
+    const result = apply(game, lovers ? { type: 'drawCard', playerId: seat, role, lovers } : { type: 'drawCard', playerId: seat, role })
+    if (!result.ok) return { ...match, drawn: match.seats.map(() => null), dealLovers: null, mismatchRound: match.mismatchRound + 1 }
     game = result.state
   }
   return { ...match, game, drawn }
@@ -409,18 +422,29 @@ function changeTimer(timer: DayTimer, op: TimerOp, now: number): DayTimer | null
   return { ...timer, endsAt: running ? now + leftMs : null, leftMs }
 }
 
+function validLovers(match: WerewolfMatch, lovers: [PlayerId, PlayerId] | undefined): boolean {
+  return lovers !== undefined && lovers[0] !== lovers[1] && lovers.every((id) => id < match.seats.length)
+}
+
 function dealAct(match: WerewolfMatch, seat: number, action: WerewolfAction): WerewolfMatch | null {
   const mode = match.game.setup.dealMode
+  if (seat < 0) return null
   if (action.type === 'seen') {
     if (mode !== 'app') return null
+    const isCupid = match.game.players[seat].role === 'cupid'
+    if (isCupid !== validLovers(match, action.lovers)) return null
     const seen = match.seen.map((done, index) => done || index === seat)
-    const next = { ...match, seen }
+    const next = { ...match, seen, dealLovers: isCupid && action.lovers ? { seat, pair: action.lovers } : match.dealLovers }
     return seen.every(Boolean) ? finishAppDeal(next) : next
   }
   if (action.type !== 'draw' || mode !== 'cards' || !match.game.setup.deck.includes(action.role)) return null
+  const isCupid = action.role === 'cupid'
+  if (isCupid !== validLovers(match, action.lovers)) return null
+  const kept = match.dealLovers?.seat === seat ? null : (match.dealLovers ?? null)
+  const dealLovers = isCupid && action.lovers ? { seat, pair: action.lovers } : kept
   const drawn = match.drawn.map((role, index) => (index === seat ? action.role : role))
-  if (drawn.some((role) => role === null)) return { ...match, drawn }
-  return finishCardDeal(match, drawn as RoleId[])
+  if (drawn.some((role) => role === null)) return { ...match, drawn, dealLovers }
+  return finishCardDeal({ ...match, dealLovers }, drawn as RoleId[])
 }
 
 function nightAct(match: WerewolfMatch, seat: number, input: TurnInput, now: number): WerewolfMatch | null {
@@ -465,7 +489,7 @@ function route(match: WerewolfMatch, seat: number, isHost: boolean, action: Were
     case 'night': {
       if (action.type === 'night') return nightAct(match, seat, action.input, now)
       if (action.type !== 'chat') return null
-      const chat = sendChat(match.game, match.night, match.chat ?? [], seat, action)
+      const chat = sendChat(match.game, match.chat ?? [], seat, action)
       return chat ? { ...match, chat } : null
     }
     case 'morning':
@@ -522,7 +546,7 @@ function nightView(match: WerewolfMatch, round: NightRound, seat: number, now: n
     news: seat >= 0 ? round.news[seat] : [],
     lockAt: isWolf && open && !locked ? round.lockAt : null,
     witch: witch ? { turn: witch, endsAt: witchEndsAt(round) } : null,
-    chats: seat >= 0 ? chatsFor(match.game, round, match.chat ?? [], seat) : [],
+    chats: seat >= 0 ? chatsFor(match.game, match.chat ?? [], seat) : [],
   }
 }
 
@@ -594,7 +618,8 @@ function view(match: WerewolfMatch, memberId: MemberId, now: number): WerewolfVi
       return { stage: 'over', result: phase.result, players: game.players, log: game.log, readAloud: game.setup.settings.readAloud }
   }
   if (game.setup.dealMode === 'app') {
-    return { stage: 'deal', mode: 'app', role, seen: seat >= 0 && match.seen[seat], waiting: match.seen.filter((done) => !done).length }
+    const own = { stage: 'deal' as const, mode: 'app' as const, role, seen: seat >= 0 && match.seen[seat], waiting: match.seen.filter((done) => !done).length }
+    return role === 'cupid' ? { ...own, players: onlooker(game, seat, now).players } : own
   }
   return {
     stage: 'deal',
@@ -604,6 +629,7 @@ function view(match: WerewolfMatch, memberId: MemberId, now: number): WerewolfVi
     waiting: match.drawn.filter((picked) => picked === null).length,
     mismatchRound: match.mismatchRound,
     watching: seat < 0,
+    ...(seat >= 0 && game.setup.deck.includes('cupid') ? { players: onlooker(game, seat, now).players } : {}),
   }
 }
 

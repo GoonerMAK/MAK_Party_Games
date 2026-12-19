@@ -1,6 +1,5 @@
 import { isPackRole, loversOf } from '../engine/engine'
 import type { GameState, PlayerId, RoleId } from '../engine/types'
-import type { NightRound } from './nightRound'
 
 export const CHAT_MAX_LENGTH = 140
 export const CHAT_PER_NIGHT = 30
@@ -17,19 +16,12 @@ export type ChatBody = { kind: 'text'; text: string } | { kind: 'quick'; quick: 
 export type ChatMessage = { room: ChatRoom; night: number; from: PlayerId; body: ChatBody }
 export type ChatSend = { room: ChatRoom; body: { kind: 'text'; text: string } | { kind: 'quick'; quick: Quick; targetId?: PlayerId } }
 
-function lovers(game: GameState, round: NightRound | null): PlayerId[] {
-  const pair = loversOf(game)
-  if (pair) return pair
-  const cupid = round?.inputs.find((input) => input?.kind === 'cupid')
-  return cupid?.kind === 'cupid' ? [...cupid.targetIds] : []
-}
-
-export function chatRooms(game: GameState, round: NightRound | null, seat: PlayerId): ChatRoom[] {
+export function chatRooms(game: GameState, seat: PlayerId): ChatRoom[] {
   const player = game.players[seat]
   if (game.phase.kind !== 'night' || !player?.alive) return []
   const rooms: ChatRoom[] = []
   if (isPackRole(player.role)) rooms.push('wolves')
-  if (lovers(game, round).includes(seat)) rooms.push('lovers')
+  if (loversOf(game)?.includes(seat)) rooms.push('lovers')
   return rooms
 }
 
@@ -51,9 +43,9 @@ export function parseChat(value: unknown): ChatSend | null {
   return { room, body: { kind: 'quick', quick, targetId } }
 }
 
-export function sendChat(game: GameState, round: NightRound | null, chat: ChatMessage[], seat: PlayerId, send: ChatSend): ChatMessage[] | null {
+export function sendChat(game: GameState, chat: ChatMessage[], seat: PlayerId, send: ChatSend): ChatMessage[] | null {
   const phase = game.phase
-  if (phase.kind !== 'night' || !chatRooms(game, round, seat).includes(send.room)) return null
+  if (phase.kind !== 'night' || !chatRooms(game, seat).includes(send.room)) return null
   if (chat.filter((message) => message.night === phase.night && message.from === seat).length >= CHAT_PER_NIGHT) return null
   const body = send.body
   if (body.kind === 'quick' && body.targetId !== undefined && game.players[body.targetId]?.alive !== true) return null
@@ -61,6 +53,6 @@ export function sendChat(game: GameState, round: NightRound | null, chat: ChatMe
   return [...chat, { room: send.room, night: phase.night, from: seat, body: stored }]
 }
 
-export function chatsFor(game: GameState, round: NightRound | null, chat: ChatMessage[], seat: PlayerId): { room: ChatRoom; messages: ChatMessage[] }[] {
-  return chatRooms(game, round, seat).map((room) => ({ room, messages: chat.filter((message) => message.room === room) }))
+export function chatsFor(game: GameState, chat: ChatMessage[], seat: PlayerId): { room: ChatRoom; messages: ChatMessage[] }[] {
+  return chatRooms(game, seat).map((room) => ({ room, messages: chat.filter((message) => message.room === room) }))
 }

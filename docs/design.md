@@ -20,6 +20,7 @@ Why the code is the way it is. The code and tests say what it does.
 - One engine serves both modes, so every role keeps one set of rules.
 - Nothing may leak who holds which role: powerless players tap for cover, turns have a minimum length, the Witch's round and dead players' turns run even when they'd be empty, and phones never get hidden facts (causes of death, the Diseased hint).
 - House rules where editions differ: see the role tests. Choices worth knowing: a dying Hunter shoots before the win check; the Ghost keeps its turn when roles are revealed; a deck needs fewer wolves than everyone else.
+- Cupid links the lovers at the deal, not on Night 1, so a wolf who is a lover always knows before choosing a victim, wherever they sit. On one phone every role screen waits the minimum turn time, so Cupid's extra taps don't stand out.
 - Some rules stay with the table on purpose: the day timer never ends the day, and out-loud votes only remind about the Mayor, Village Idiot and Pacifist.
 
 ## Rooms

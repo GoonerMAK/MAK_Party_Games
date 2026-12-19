@@ -38,6 +38,7 @@ export type SetupOptions = {
   settings?: Partial<Settings>
   dealMode?: DealMode
   seed?: number
+  lovers?: [Ref, Ref]
 }
 
 export function makeSetup(deck: RoleId[], opts: SetupOptions = {}): GameSetup {
@@ -113,7 +114,7 @@ export class Game {
 
   static start(deck: RoleId[], opts: SetupOptions = {}): Game {
     const game = new Game(makeSetup(deck, opts))
-    game.deal()
+    game.deal(opts.lovers)
     return game
   }
 
@@ -145,11 +146,13 @@ export class Game {
     return this.state
   }
 
-  deal(): void {
+  deal(loverRefs?: [Ref, Ref]): void {
     const count = this.state.players.length
+    const pair: [PlayerId, PlayerId] | undefined = loverRefs && [this.id(loverRefs[0]), this.id(loverRefs[1])]
     for (let seat = 0; seat < count; seat++) {
-      if (this.state.setup.dealMode === 'app') this.do({ type: 'seenRole' })
-      else this.do({ type: 'drawCard', playerId: seat, role: this.state.setup.deck[seat] })
+      const lovers = this.state.players[seat].role === 'cupid' ? pair : undefined
+      if (this.state.setup.dealMode === 'app') this.do(lovers ? { type: 'seenRole', lovers } : { type: 'seenRole' })
+      else this.do(lovers ? { type: 'drawCard', playerId: seat, role: this.state.setup.deck[seat], lovers } : { type: 'drawCard', playerId: seat, role: this.state.setup.deck[seat] })
     }
   }
 

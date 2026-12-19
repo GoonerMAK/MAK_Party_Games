@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bless, cult, cupid, dopp, Game, ghost, guard, kill, killWithNote, pi, spell, trouble, witch } from './test/helpers'
+import { bless, cult, dopp, Game, ghost, guard, kill, killWithNote, makeSetup, pi, spell, trouble, witch } from './test/helpers'
+import { turnFor } from './engine'
 import type { RoleId, TurnInput } from './types'
 
 const WOLF_KILLS_4: [0, ReturnType<typeof kill>] = [0, kill(4)]
@@ -50,7 +51,6 @@ describe('lap 1 allowed inputs on Night 1', () => {
     ['oldHag', 'oldHag'],
     ['spellcaster', 'spellcaster'],
     ['troublemaker', 'troublemaker'],
-    ['cupid', 'cupid'],
     ['hoodlum', 'hoodlum'],
     ['doppelganger', 'doppelganger'],
     ['cultLeader', 'cultLeader'],
@@ -77,7 +77,6 @@ describe('lap 1 allowed inputs on Night 1', () => {
 
 describe('Night 1 only and one-use powers', () => {
   it.each<[RoleId, TurnInput]>([
-    ['cupid', { kind: 'cupid', targetIds: [2, 3] }],
     ['hoodlum', { kind: 'hoodlum', targetIds: [2, 3] }],
     ['doppelganger', { kind: 'doppelganger', targetId: 2 }],
     ['pi', { kind: 'pi', targetId: 2 }],
@@ -276,24 +275,41 @@ describe('Night 1 info', () => {
     expect(game.until(1, { acts: [WOLF_KILLS_4] }).info).toContainEqual({ kind: 'masons', playerIds: [2, 3] })
   })
 
-  it('lovers see their partner in lap 2 when there is a Witch', () => {
-    const game = Game.cards(['villager', 'villager', 'cupid', 'werewolf', 'witch'])
-    const view = game.until(0, { lap: 2, acts: [[2, cupid(0, 1)], [3, kill(4)]] })
-    expect(view.info).toContainEqual({ kind: 'lover', playerId: 1 })
-    game.turn()
-    expect(game.view().info).toContainEqual({ kind: 'lover', playerId: 0 })
+  it.each(['app', 'cards'] as const)('lovers are linked at the deal (%s) and see it on their first Night 1 turn, before the wolf picks', (dealMode) => {
+    const game = Game.start(['villager', 'villager', 'cupid', 'werewolf', 'villager'], { dealMode, lovers: ['villager#0', 'werewolf'] })
+    const lover = game.id('villager#0')
+    const wolf = game.id('werewolf')
+    expect(turnFor(game.state, lover, 1)?.info).toContainEqual({ kind: 'lover', playerId: wolf })
+    const wolfTurn = turnFor(game.state, wolf, 1)
+    expect(wolfTurn?.allowed).toEqual(['wolfKill'])
+    expect(wolfTurn?.info).toContainEqual({ kind: 'lover', playerId: lover })
+    expect(game.state.log[0]).toEqual({ kind: 'nightAction', night: 1, playerId: game.id('cupid'), input: { kind: 'cupid', targetIds: [lover, wolf] } })
   })
 
-  it('lovers see their partner on Night 2 without a Witch', () => {
-    const game = Game.cards(['villager', 'villager', 'cupid', 'werewolf', 'villager'])
-    game.nextNight([[2, cupid(0, 1)], [3, kill(4)]])
+  it('Cupid only taps cover at night', () => {
+    const game = Game.cards(withRole('cupid'), { lovers: [2, 3] })
+    expect(game.until(1, { acts: [WOLF_KILLS_4] }).allowed).toEqual(['cover'])
+  })
+
+  it('Cupid must link two different players at the deal, self allowed, and nobody else may link', () => {
+    const cards = new Game(makeSetup(['cupid', 'werewolf', 'villager', 'villager', 'villager'], { dealMode: 'cards' }))
+    expect(cards.try({ type: 'drawCard', playerId: 0, role: 'cupid' })).toEqual({ ok: false, error: 'invalidTarget' })
+    expect(cards.try({ type: 'drawCard', playerId: 0, role: 'cupid', lovers: [2, 2] })).toEqual({ ok: false, error: 'invalidTarget' })
+    expect(cards.try({ type: 'drawCard', playerId: 0, role: 'villager', lovers: [0, 2] })).toEqual({ ok: false, error: 'notAllowed' })
+    expect(cards.try({ type: 'drawCard', playerId: 0, role: 'cupid', lovers: [0, 2] })).toMatchObject({ ok: true })
+    const app = Game.start(['cupid', 'werewolf', 'villager', 'villager', 'villager'], { lovers: ['cupid', 'werewolf'] })
+    expect(app.state.log[0]).toMatchObject({ input: { kind: 'cupid' } })
+  })
+
+  it('a redeal drops the link, so the new Cupid picks again', () => {
+    const game = new Game(makeSetup(['cupid', 'werewolf', 'villager', 'villager', 'villager'], { dealMode: 'cards' }))
+    game.do({ type: 'drawCard', playerId: 0, role: 'cupid', lovers: [3, 4] })
+    game.do({ type: 'redeal' })
+    for (const [seat, role] of (['villager', 'werewolf', 'cupid', 'villager', 'villager'] as RoleId[]).entries()) {
+      game.do(role === 'cupid' ? { type: 'drawCard', playerId: seat, role, lovers: [0, 1] } : { type: 'drawCard', playerId: seat, role })
+    }
     expect(game.view().info).toContainEqual({ kind: 'lover', playerId: 1 })
-  })
-
-  it('cupid may pick self but not the same player twice', () => {
-    const game = Game.cards(['cupid', 'werewolf', 'villager', 'villager', 'villager'])
-    expect(act(game, { kind: 'cupid', targetIds: [2, 2] })).toEqual({ ok: false, error: 'invalidTarget' })
-    expect(game.try({ type: 'act', input: { kind: 'cupid', targetIds: [0, 2] } })).toMatchObject({ ok: true })
+    expect(game.state.log.filter((entry) => entry.kind === 'nightAction')).toHaveLength(1)
   })
 
   it('a player added to the cult sees inCult on their next turn', () => {

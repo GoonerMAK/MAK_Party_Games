@@ -64,6 +64,7 @@ type DayRecord = { day: number; eliminationsLeft: number; endsAt: number }
 
 type Internal = {
   drawn: (RoleId | null)[]
+  dealtLovers?: { cupidId: PlayerId; pair: [PlayerId, PlayerId] } | null
   turn: Turn
   night: NightRecord
   day: DayRecord | null
@@ -277,11 +278,11 @@ export function apply(state: GameState, action: GameAction): ApplyResult {
 function reduce(state: GameState, action: GameAction): void {
   switch (action.type) {
     case 'drawCard':
-      return drawCard(state, action.playerId, action.role)
+      return drawCard(state, action.playerId, action.role, action.lovers)
     case 'redeal':
       return redeal(state)
     case 'seenRole':
-      return seenRole(state)
+      return seenRole(state, action.lovers)
     case 'startTurn':
       return startTurn(state, action.now)
     case 'act':
@@ -301,12 +302,14 @@ function reduce(state: GameState, action: GameAction): void {
   }
 }
 
-function drawCard(state: GameState, playerId: PlayerId, role: RoleId): void {
+function drawCard(state: GameState, playerId: PlayerId, role: RoleId, lovers: PlayerId[] | undefined): void {
   const phase = state.phase
   if (phase.kind !== 'deal' || state.setup.dealMode !== 'cards') fail('wrongPhase')
   if (playerId !== phase.seat) fail('notYourTurn')
   if (!state.setup.deck.includes(role)) fail('invalidTarget')
   const internal = internalOf(state)
+  if (role === 'cupid') internal.dealtLovers = { cupidId: playerId, pair: requireLovers(state, lovers) }
+  else if (lovers !== undefined) fail('notAllowed')
   const drawn = [...internal.drawn]
   drawn[playerId] = role
   const isLast = phase.seat === state.players.length - 1
@@ -323,6 +326,8 @@ function drawCard(state: GameState, playerId: PlayerId, role: RoleId): void {
     player.originalRole = roles[seat]
   })
   internal.cult = state.players.filter((p) => p.role === 'cultLeader').map((p) => p.id)
+  if (internal.dealtLovers) linkLovers(state, internal.dealtLovers.cupidId, internal.dealtLovers.pair)
+  internal.dealtLovers = null
   startNight(state, 1)
 }
 
@@ -330,12 +335,28 @@ function redeal(state: GameState): void {
   if (state.phase.kind !== 'deal') fail('wrongPhase')
   const internal = internalOf(state)
   internal.drawn = state.players.map(() => null)
+  internal.dealtLovers = null
   state.phase = { kind: 'deal', seat: 0 }
 }
 
-function seenRole(state: GameState): void {
+function requireLovers(state: GameState, lovers: PlayerId[] | undefined): [PlayerId, PlayerId] {
+  if (!lovers || lovers.length !== 2 || lovers[0] === lovers[1] || !lovers.every((id) => state.players[id] !== undefined)) fail('invalidTarget')
+  return [lovers[0], lovers[1]]
+}
+
+function linkLovers(state: GameState, cupidId: PlayerId, pair: [PlayerId, PlayerId]): void {
+  const internal = internalOf(state)
+  internal.lovers = pair
+  addPendingInfo(internal, pair[0], { kind: 'lover', playerId: pair[1] })
+  addPendingInfo(internal, pair[1], { kind: 'lover', playerId: pair[0] })
+  state.log.push({ kind: 'nightAction', night: 1, playerId: cupidId, input: { kind: 'cupid', targetIds: pair } })
+}
+
+function seenRole(state: GameState, lovers: PlayerId[] | undefined): void {
   const phase = state.phase
   if (phase.kind !== 'deal' || state.setup.dealMode !== 'app') fail('wrongPhase')
+  if (state.players[phase.seat].role === 'cupid') linkLovers(state, phase.seat, requireLovers(state, lovers))
+  else if (lovers !== undefined) fail('notAllowed')
   if (phase.seat === state.players.length - 1) {
     startNight(state, 1)
     return
@@ -430,8 +451,6 @@ function allowedFor(state: GameState, player: Player, night: number, lap: 1 | 2)
       return internal.priestUsed ? ['cover'] : ['priest']
     case 'troublemaker':
       return internal.troublemakerUsed ? ['cover'] : ['troublemaker']
-    case 'cupid':
-      return night === 1 ? ['cupid'] : ['cover']
     case 'hoodlum':
       return night === 1 ? ['hoodlum'] : ['cover']
     case 'doppelganger':
@@ -671,13 +690,6 @@ function act(state: GameState, input: TurnInput): void {
         record.troublemaker = true
       }
       break
-    case 'cupid': {
-      const pair = requireDistinctPair(state, input.targetIds, actor, true)
-      internal.lovers = pair
-      addPendingInfo(internal, pair[0], { kind: 'lover', playerId: pair[1] })
-      addPendingInfo(internal, pair[1], { kind: 'lover', playerId: pair[0] })
-      break
-    }
     case 'hoodlum':
       internal.hoodlumTargets = requireDistinctPair(state, input.targetIds, actor, false)
       break

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bless, cupid, dopp, Game, guard, hag, kill, see, spell, trouble, witch } from './test/helpers'
+import { bless, dopp, Game, guard, hag, kill, see, spell, trouble, witch } from './test/helpers'
 import type { RoleId } from './types'
 
 const V: RoleId = 'villager'
@@ -280,8 +280,8 @@ describe('effects on wolf targets', () => {
 
 describe('chain deaths and role changes', () => {
   it('a dead lover takes the partner along', () => {
-    const game = Game.cards(['werewolf', 'cupid', V, V, V, V])
-    game.playNight([[0, kill(4)], [1, cupid(3, 4)]])
+    const game = Game.cards(['werewolf', 'cupid', V, V, V, V], { lovers: [3, 4] })
+    game.playNight([[0, kill(4)]])
     expect(game.news().deaths).toEqual([
       { playerId: 3, cause: 'lover', role: null },
       { playerId: 4, cause: 'wolves', role: null },
@@ -289,8 +289,8 @@ describe('chain deaths and role changes', () => {
   })
 
   it('a voted lover takes the partner along', () => {
-    const game = Game.cards(['werewolf', 'cupid', V, V, V, V, V])
-    game.playNight([[0, kill(6)], [1, cupid(3, 4)]])
+    const game = Game.cards(['werewolf', 'cupid', V, V, V, V, V], { lovers: [3, 4] })
+    game.playNight([[0, kill(6)]])
     game.cont()
     game.vote(3)
     expect(game.player(4).alive).toBe(false)
@@ -445,8 +445,8 @@ describe('hunter', () => {
   const deck: RoleId[] = ['werewolf', 'hunter', 'cupid', V, V, V, V]
 
   it('a Hunter killed at night shoots after the morning', () => {
-    const game = Game.cards(deck)
-    game.playNight([[0, kill(1)], [2, cupid(5, 6)]])
+    const game = Game.cards(deck, { lovers: [5, 6] })
+    game.playNight([[0, kill(1)]])
     game.cont()
     expect(game.state.phase).toEqual({ kind: 'hunter', hunterId: 1, then: 'day' })
     expect(game.try({ type: 'hunterShoot', targetId: 1, now: game.now })).toEqual({ ok: false, error: 'invalidTarget' })
@@ -456,8 +456,8 @@ describe('hunter', () => {
   })
 
   it('a Hunter who lets the time run out takes nobody down', () => {
-    const game = Game.cards(deck)
-    game.playNight([[0, kill(1)], [2, cupid(5, 6)]])
+    const game = Game.cards(deck, { lovers: [5, 6] })
+    game.playNight([[0, kill(1)]])
     game.cont()
     game.do({ type: 'hunterShoot', targetId: null, now: game.now })
     expect(game.deaths()).toEqual([[1, 'wolves']])
@@ -490,16 +490,16 @@ describe('hunter', () => {
   })
 
   it('a hunter shot on a lover takes the partner along', () => {
-    const game = Game.cards(deck)
-    game.playNight([[0, kill(1)], [2, cupid(5, 6)]])
+    const game = Game.cards(deck, { lovers: [5, 6] })
+    game.playNight([[0, kill(1)]])
     game.cont()
     game.shoot(5)
     expect(game.deaths()).toEqual(expect.arrayContaining([[5, 'hunter'], [6, 'lover']]))
   })
 
   it('a Hunter voted out shoots, then the night starts', () => {
-    const game = Game.cards(deck)
-    game.playNight([[0, kill(6)], [2, cupid(3, 4)]])
+    const game = Game.cards(deck, { lovers: [3, 4] })
+    game.playNight([[0, kill(6)]])
     game.cont()
     game.vote(1)
     expect(game.state.phase).toMatchObject({ kind: 'hunter', hunterId: 1 })
@@ -509,8 +509,8 @@ describe('hunter', () => {
   })
 
   it('a Hunter who dies as a lover shoots', () => {
-    const game = Game.cards(deck)
-    game.playNight([[0, kill(4)], [2, cupid(1, 4)]])
+    const game = Game.cards(deck, { lovers: [1, 4] })
+    game.playNight([[0, kill(4)]])
     expect(game.news().deaths).toEqual([
       { playerId: 1, cause: 'lover', role: 'hunter' },
       { playerId: 4, cause: 'wolves', role: null },
