@@ -325,7 +325,7 @@ describe('WerewolfRoomPlay by day', () => {
       readAloud: false,
     }
     const c = renderPlay(over, 'm0')
-    expect(screen.getByTestId('final-role-5')).toHaveTextContent('Fay: Werewolf')
+    expect(screen.getByTestId('final-role-5')).toHaveTextContent(/Fay\s*Werewolf/)
     expect(screen.getByTestId('most-cover-taps')).toHaveTextContent('Most tapped as cover: Dee (2 taps)')
     expect(screen.queryByTestId('end-game')).not.toBeInTheDocument()
     await userEvent.click(screen.getByTestId('new-game'))

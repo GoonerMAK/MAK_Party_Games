@@ -237,8 +237,8 @@ test('game over shows every phone the winner and the whole story, then the host 
   await tap(phones[5], 4)
 
   for (const phone of phones) {
-    await expect(phone.getByTestId('game-winner')).toHaveText('wolves', { timeout: 15_000 })
-    await expect(phone.getByTestId('final-role-3')).toContainText('Dee: Villager')
+    await expect(phone.getByTestId('game-winner')).toHaveText('The wolves win', { timeout: 15_000 })
+    await expect(phone.getByTestId('final-role-3')).toContainText(/Dee\s*Villager/)
     await expect(phone.getByTestId('most-cover-taps')).toHaveText('Most tapped as cover: Fay (2 taps)')
   }
   await expect(phones[2].getByTestId('over-waiting')).toBeVisible()
@@ -323,7 +323,7 @@ test('when the host’s phone goes away mid-game, another player takes over and 
   await ben.getByTestId('vote-close').tap()
   await expect(dee.getByTestId('verdict')).toHaveText('Cal is voted out.')
   await ben.getByTestId('verdict-continue').tap()
-  for (const phone of phones.slice(1)) await expect(phone.getByTestId('game-winner')).toHaveText('village')
+  for (const phone of phones.slice(1)) await expect(phone.getByTestId('game-winner')).toHaveText('The village wins')
   await ben.getByTestId('new-game').tap()
   await expect(ben.getByTestId('start-game')).toBeVisible()
 

@@ -112,8 +112,12 @@ export function isPackRole(role: RoleId): boolean {
   return PACK_ROLES.includes(role)
 }
 
-function readsAsWolf(role: RoleId): boolean {
+export function readsAsWolf(role: RoleId): boolean {
   return isPackRole(role) || role === 'lycan'
+}
+
+export function readsAsSpecial(role: RoleId): boolean {
+  return role !== 'villager' && role !== 'werewolf'
 }
 
 function teamOf(role: RoleId): Team {
@@ -605,7 +609,7 @@ function act(state: GameState, input: TurnInput): void {
     }
     case 'auraSeer': {
       const target = requireOther(state, actor, input.targetId)
-      result = { kind: 'isSpecial', targetId: target.id, isSpecial: target.role !== 'villager' && target.role !== 'werewolf' }
+      result = { kind: 'isSpecial', targetId: target.id, isSpecial: readsAsSpecial(target.role) }
       break
     }
     case 'sorceress': {

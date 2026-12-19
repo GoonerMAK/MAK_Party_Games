@@ -79,7 +79,7 @@ test.describe('werewolf', () => {
     await page.getByTestId('vote-confirm').click()
 
     await expect(page.getByTestId('game-over')).toBeVisible()
-    await expect(page.getByTestId('game-winner')).toHaveText('village')
+    await expect(page.getByTestId('game-winner')).toHaveText('The village wins')
     await expect(page.getByTestId('final-role-0')).toContainText('Ann')
     await expect(page.getByTestId('night-log')).toBeVisible()
   })
@@ -133,7 +133,7 @@ test.describe('werewolf', () => {
     await page.getByTestId('vote-target-5').click()
     await page.getByTestId('vote-confirm').click()
 
-    await expect(page.getByTestId('game-winner')).toHaveText('wolves')
+    await expect(page.getByTestId('game-winner')).toHaveText('The wolves win')
   })
 
   test('minimum turn time blocks end turn', async ({ page }) => {
@@ -169,7 +169,7 @@ test.describe('werewolf', () => {
     await page.getByTestId('hunter-target-0').click()
     await page.getByTestId('hunter-confirm').click()
 
-    await expect(page.getByTestId('game-winner')).toHaveText('village')
+    await expect(page.getByTestId('game-winner')).toHaveText('The village wins')
   })
 
   test('refresh mid-night resumes the same turn', async ({ page }) => {
