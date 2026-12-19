@@ -9,7 +9,7 @@ Why the code is the way it is. The code and tests say what it does.
 ## Look and feel
 
 - Tailwind and lucide icons only, no component libraries, so phones stay fast while matching the Expenditure app's look.
-- Colours follow the game: night screens are dark and day screens light, on every phone at once, so the table feels night fall. Outside a game, the phone's own setting wins.
+- Colours follow the game by default: night screens are dark and day screens light, on every phone at once, so the table feels night fall. Outside a game, the phone's own setting wins. Each phone can lock Light or Dark from the header button instead; the choice stays on that phone.
 - Amber marks the main action and red only means danger, so red always reads as bad news.
 - Motion is CSS only and short, so it costs no JavaScript and never slows a turn. It switches off when the phone asks for reduced motion.
 - Only choices that count vibrate (a night choice, a vote, a role reveal), so a buzz means something happened.
