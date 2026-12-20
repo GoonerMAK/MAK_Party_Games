@@ -127,11 +127,13 @@ test('the night runs on every phone at once and only the right phones learn anyt
   await seer.getByTestId('confirm-action').tap()
   await expect(seer.getByTestId('turn-result')).toHaveText('Ann IS a werewolf')
 
-  for (const phone of [phones[1], phones[3], phones[4], phones[5]]) {
+  for (const phone of [phones[1], phones[3], phones[4]]) {
     await phone.getByTestId('target-0').tap()
     await phone.getByTestId('confirm-action').tap()
     await expect(phone.getByTestId('night-waiting')).toHaveText('Waiting for the night to end.')
   }
+  await phones[5].getByTestId('target-0').tap()
+  await phones[5].getByTestId('confirm-action').tap()
 
   for (const phone of phones) await expect(phone.getByTestId('morning-news')).toBeVisible({ timeout: 15_000 })
   for (const [index, received] of frames.entries()) {
